@@ -28,6 +28,7 @@ import {
   publishedRankedCountries,
   resilienceCoveragePhrase,
   resolveLatestLivePulseSnapshotPath,
+  resolveRecordedLivePulseSnapshotPath,
   resolveLatestResilienceSnapshotPath,
   slugify,
 } from './build-crawlable-corpus.mjs';
@@ -239,8 +240,8 @@ function renderChokepointBlurbs() {
   return lines.join('\n');
 }
 
-function renderAccuracyFromSnapshot(rootDir) {
-  const snapshotPath = resolveLatestLivePulseSnapshotPath(rootDir);
+function renderAccuracyFromSnapshot(rootDir, livePulseSnapshotPath) {
+  const snapshotPath = livePulseSnapshotPath ?? resolveLatestLivePulseSnapshotPath(rootDir);
   const snapshot = JSON.parse(read(rootDir, snapshotPath));
   return renderAccuracyLlmsSection(snapshot.forecastScorecard ?? null).trim();
 }
@@ -347,7 +348,9 @@ export function withComparisonsSection(llmsTxt) {
   return `${text.slice(0, at + 1)}${block}\n${text.slice(at)}`;
 }
 
-export function buildLlmsFullText({ rootDir = ROOT } = {}) {
+// Tests and byte-for-byte checks may render the dated committed input.
+// Write mode still refuses an expired capture.
+export function buildLlmsFullText({ rootDir = ROOT, livePulseSnapshotPath } = {}) {
   const existing = existsSync(join(rootDir, OUTPUT_PATH))
     ? read(rootDir, OUTPUT_PATH)
     : '';
@@ -371,7 +374,7 @@ export function buildLlmsFullText({ rootDir = ROOT } = {}) {
   return withCorpusNavigation([
     { title: 'World Monitor', text: prefix },
     { title: 'Generated corpus', text: introduction },
-    { title: 'Forecast accuracy', text: renderAccuracyFromSnapshot(rootDir) },
+    { title: 'Forecast accuracy', text: renderAccuracyFromSnapshot(rootDir, livePulseSnapshotPath) },
     { title: 'Chokepoint methodology', text: `## Chokepoint methodology\n\n${stripMdx(read(rootDir, 'docs/methodology/chokepoints.mdx'))}` },
     { title: 'Chokepoint explainers', text: '## Chokepoint explainers' },
     ...CHOKEPOINT_BLOGS.map((relativePath) => {
@@ -393,12 +396,13 @@ export function buildLlmsFullText({ rootDir = ROOT } = {}) {
  * never leaves the pair half-written. Returns one entry per file.
  */
 export function writeLlmsFull({ rootDir = ROOT, check = false } = {}) {
+  const livePulseSnapshotPath = check ? resolveRecordedLivePulseSnapshotPath(rootDir) : undefined;
   const outputs = [
     {
       relativePath: LLMS_TXT_PATH,
       next: withResilienceCoverage(withComparisonsSection(read(rootDir, LLMS_TXT_PATH)), publishedRankedCountries(rootDir)),
     },
-    { relativePath: OUTPUT_PATH, next: buildLlmsFullText({ rootDir }) },
+    { relativePath: OUTPUT_PATH, next: buildLlmsFullText({ rootDir, livePulseSnapshotPath }) },
   ].map(({ relativePath, next }) => {
     const path = join(rootDir, relativePath);
     const current = existsSync(path) ? readFileSync(path, 'utf8') : null;

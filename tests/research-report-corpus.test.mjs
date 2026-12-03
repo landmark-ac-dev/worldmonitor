@@ -12,7 +12,7 @@ import { after, before, describe, it } from 'node:test';
 import { Window } from 'happy-dom';
 import { htmlToMarkdown } from '../api/_md-url-twin.ts';
 
-import { buildCorpus, loadCorpusData } from '../scripts/build-crawlable-corpus.mjs';
+import { buildCorpus, loadCorpusData } from './helpers/historical-corpus.mjs';
 import {
   assertNoUnresolvedTokens,
   computeReportMetrics,

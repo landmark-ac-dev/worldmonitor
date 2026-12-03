@@ -71,7 +71,7 @@ describe('bounded country family handler', () => {
     expect(outcome).toMatchObject({ state: 'observed', partial: true, sampleBeforeCountryFilter: true, observations: [] });
   });
   it('bounds the complete escaped UTF-8 envelope and discloses omitted rows', async () => {
-    cache.rows.set('infra:outages:v1', { outages: Array.from({ length: 100 }, (_, i) => ({ id: String(i), country: 'FR', title: '\\'.repeat(512), source: '💥'.repeat(250), severity: 'OUTAGE_SEVERITY_TOTAL' })) });
+    cache.rows.set('infra:outages:v1', { outages: Array.from({ length: 100 }, (_, i) => ({ id: String(i), country: 'FR', title: '\\'.repeat(512), source: '💥'.repeat(250), severity: 'OUTAGE_SEVERITY_TOTAL', detectedAt: 1792324800000 })) });
     const response = await getCountrySignalObservations(context(), req('COUNTRY_SIGNAL_FAMILY_OUTAGES'));
     expect(new TextEncoder().encode(JSON.stringify(response)).length).toBeLessThanOrEqual(131072);
     const outcome = countrySignalOutcomeSchema.parse(JSON.parse(response.outcomeJson));

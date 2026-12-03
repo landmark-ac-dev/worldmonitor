@@ -244,11 +244,15 @@ describe('route CSPs allow their page scripts by hash', () => {
     assert.match(template, /location = \/api\/youtube\/embed \{\n\s+include \/etc\/nginx\/youtube_embed_security_headers\.conf;/);
     assert.match(dockerfile, /COPY docker\/nginx-oauth-authorize-security-headers\.conf \/etc\/nginx\/oauth_authorize_security_headers\.conf/);
     assert.match(dockerfile, /COPY docker\/nginx-youtube-embed-security-headers\.conf \/etc\/nginx\/youtube_embed_security_headers\.conf/);
-    // Every other header must match the site-wide nginx set.
+    // OAuth consent and the YouTube player deny TV wake lock. Every other
+    // non-CSP directive must match the site-wide nginx set.
     const otherHeaders = (file) => readFileSync(new URL(file, ROOT), 'utf8').split('\n')
       .filter((l) => l.startsWith('add_header ') && !l.startsWith('add_header Content-Security-Policy '));
+    const siteHeaders = otherHeaders('docker/nginx-security-headers.conf');
+    assert.ok(siteHeaders.some((line) => line.includes('screen-wake-lock=(self)')));
+    const routeHeaders = siteHeaders.map((line) => line.replace('screen-wake-lock=(self)', 'screen-wake-lock=()'));
     for (const file of ['docker/nginx-oauth-authorize-security-headers.conf', 'docker/nginx-youtube-embed-security-headers.conf']) {
-      assert.deepEqual(otherHeaders(file), otherHeaders('docker/nginx-security-headers.conf'), file);
+      assert.deepEqual(otherHeaders(file), routeHeaders, file);
     }
   });
 });

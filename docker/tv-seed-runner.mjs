@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import tvCredentialGates from '../scripts/lib/tv-credential-gates.cjs';
+const { resolveTvSourceGate } = tvCredentialGates;
 
 export const LOCAL_REDIS_URL = 'http://redis-rest:80';
 export const TV_SEED_JOBS = Object.freeze([
@@ -20,13 +22,15 @@ export const TV_SEED_JOBS = Object.freeze([
   // Anonymous adsb.lol currently permits 500/day. Four minutes is <=360/day,
   // before positive jitter/backoff; one global request, no paid supplements.
   Object.freeze({ name: 'military', script: 'seed-military-flights.mjs', intervalMs: 4 * 60_000, timeoutMs: 90_000, lane: 'signals', jitter: 0.1 }),
+  Object.freeze({ name: 'military-cii', script: 'seed-military-cii.mjs', after: ['military'], intervalMs: 5 * 60_000, timeoutMs: 150_000, lane: 'signals', jitter: 0.1 }),
   Object.freeze({ name: 'cross-source-signals', script: 'seed-cross-source-signals.mjs', after: ['gdelt', 'security-advisories', 'unrest', 'military'], intervalMs: 5 * 60_000, timeoutMs: 90_000, lane: 'signals', jitter: 0.1 }),
-  Object.freeze({ name: 'cii', module: 'docker/tv-warm-risk-scores.mjs', after: ['cross-source-signals'], intervalMs: 8 * 60_000, timeoutMs: 75_000, lane: 'signals', jitter: 0.1 }),
+  Object.freeze({ name: 'cii', module: 'docker/tv-warm-risk-scores.mjs', after: ['cross-source-signals', 'military-cii'], intervalMs: 8 * 60_000, timeoutMs: 75_000, lane: 'signals', jitter: 0.1 }),
   Object.freeze({ name: 'ucdp', script: 'seed-ucdp-events.mjs', credentials: ['UCDP_ACCESS_TOKEN'], intervalMs: 60 * 60_000, timeoutMs: 5 * 60_000, lane: 'feeds', jitter: 0.1 }),
   Object.freeze({ name: 'internet-outages', script: 'seed-internet-outages.mjs', credentials: ['CLOUDFLARE_API_TOKEN'], intervalMs: 15 * 60_000, timeoutMs: 3 * 60_000, lane: 'feeds', jitter: 0.1 }),
   // FIRMS has 27 paced regions and an existing 40-minute bounded fetch budget.
   // Its dedicated lane never holds aviation, cyber or the keyless collectors.
   Object.freeze({ name: 'fires', script: 'seed-fire-detections.mjs', credentials: ['NASA_FIRMS_API_KEY'], intervalMs: 30 * 60_000, timeoutMs: 44 * 60_000, lane: 'fires', jitter: 0.1 }),
+  Object.freeze({ name: 'forecasts', script: 'seed-forecasts.mjs', optInFlag: 'WM_TV_FORECASTS_ENABLED', after: ['cross-source-signals'], intervalMs: 60 * 60_000, timeoutMs: 5 * 60_000, lane: 'feeds', jitter: 0.1 }),
 ]);
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
@@ -57,12 +61,26 @@ export function environmentForJob(env, job) {
   const safe = localSeedEnvironment(env);
   // Internal warm credential goes only to its fixed local RPC, never to a provider.
   if (job.name === 'cii' && env.WORLDMONITOR_RELAY_KEY?.trim()) safe.WORLDMONITOR_RELAY_KEY = env.WORLDMONITOR_RELAY_KEY;
+  if (job.name === 'military-cii') {
+    safe.WS_RELAY_URL = 'http://ais-relay:3004';
+    safe.WM_TV_AIS_ENABLED = env.WM_TV_AIS_ENABLED === '1' ? '1' : '0';
+    if (env.RELAY_SHARED_SECRET?.trim()) safe.RELAY_SHARED_SECRET = env.RELAY_SHARED_SECRET;
+  }
   if (job.name === 'prediction-markets' && env.WM_TV_KALSHI_AUTHORIZED === '1') safe.WM_TV_KALSHI_AUTHORIZED = '1';
   for (const name of job.credentials ?? []) if (env[name]?.trim()) safe[name] = env[name];
+  if (job.name === 'forecasts') {
+    for (const name of ['WM_TV_FORECASTS_ENABLED', 'OPENROUTER_API_KEY', 'LLM_API_URL', 'LLM_API_KEY', 'LLM_MODEL']) {
+      if (env[name]?.trim()) safe[name] = env[name];
+    }
+  }
   return safe;
 }
 
 export function jobSkipReason(env, job) {
+  if (job.name === 'forecasts') {
+    const gate = resolveTvSourceGate('forecasts', { ...env, WM_TV_SELFHOSTED: '1' });
+    if (!gate.enabled) return `${gate.reason}${gate.missing?.length ? `: ${gate.missing.join(', ')}` : ''}`;
+  }
   const missing = (job.credentials ?? []).filter(name => !env[name]?.trim());
   return missing.length ? `configure ${missing.join(', ')}` : null;
 }
@@ -162,7 +180,7 @@ export async function runTvSeedLoop({
 export function dryRunPlan() {
   return TV_SEED_JOBS.map(job => ({ name: job.name, entry: job.module ?? `scripts/${job.script}`,
     args: job.args ?? [], intervalMs: job.intervalMs, timeoutMs: job.timeoutMs,
-    lane: job.lane, jitter: job.jitter ?? 0, after: job.after ?? [], requires: job.credentials ?? [] }));
+    lane: job.lane, jitter: job.jitter ?? 0, after: job.after ?? [], requires: job.credentials ?? [], optInFlag: job.optInFlag ?? null }));
 }
 
 async function main() {

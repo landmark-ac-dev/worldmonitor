@@ -120,8 +120,21 @@ describe('viewport loadAllData wiring', () => {
     assert.ok(earlyReturn > collect && earlyReturn < firstTask, 'the empty viewport pass must return before queuing loaders');
   });
 
-  it('a viewport pass gates loaders on unloaded panels only', () => {
-    assert.match(runBody, /const shouldLoad = \(id: string\): boolean => forceAll \|\| \(unserved \? unserved\.has\(id\) : this\.isPanelNearViewport\(id\)\);/);
+  it('gates ordinary viewport loaders while allowing only the TV markets exception', () => {
+    const declaration = runBody.match(/const shouldLoad = ([\s\S]*?);/)?.[0];
+    assert.ok(declaration, 'the hydration predicate must be declared');
+    const build = new Function('forceAll', 'unserved', `${declaration.replace('(id: string): boolean', '(id)')} return shouldLoad;`);
+    for (const isSituationRoom of [false, true]) {
+      const context = { ctx: { isSituationRoom }, isPanelNearViewport: (id: string) => id === 'near' };
+      const viewport = build.call(context, false, new Set(['unserved']));
+      assert.equal(viewport('unserved'), true);
+      assert.equal(viewport('served'), false);
+      assert.equal(viewport('near'), false, 'served panels do not reload merely because they remain near');
+      assert.equal(viewport('markets'), isSituationRoom);
+      assert.equal(build.call(context, false, null)('near'), true);
+      assert.equal(build.call(context, false, null)('far'), false);
+      assert.equal(build.call(context, true, new Set())('far'), true);
+    }
   });
 
   it('panel-independent loaders run once, not on every viewport pass', () => {

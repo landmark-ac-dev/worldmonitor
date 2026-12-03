@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildCorpus } from '../scripts/build-crawlable-corpus.mjs';
+import { buildCorpus } from './helpers/historical-corpus.mjs';
 import {
   MAX_SEARCH_LINKS,
   SEARCH_LINK_FAMILIES,

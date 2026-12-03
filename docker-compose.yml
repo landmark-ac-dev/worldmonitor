@@ -47,23 +47,15 @@ services:
       # TLS proxy (nginx inside the container then sees plain http), so the
       # desktop-key cookie is marked Secure.
       WORLDMONITOR_PUBLIC_HTTPS: "${WORLDMONITOR_PUBLIC_HTTPS:-}"
-      # LLM provider (any OpenAI-compatible endpoint)
-      LLM_API_URL: "${LLM_API_URL:-}"
-      LLM_API_KEY: "${LLM_API_KEY:-}"
-      LLM_MODEL: "${LLM_MODEL:-}"
-      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      # Forecast credentials belong only to the opt-in, zero-price seed child.
+      # The app reads its cache; it does not inherit a key for paid LLM features.
       # Data source API keys (optional — features degrade gracefully)
-      AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
       FINNHUB_API_KEY: "${FINNHUB_API_KEY:-}"
       ALPHA_VANTAGE_API_KEY: "${ALPHA_VANTAGE_API_KEY:-}"
       EIA_API_KEY: "${EIA_API_KEY:-}"
       FRED_API_KEY: "${FRED_API_KEY:-}"
-      ACLED_EMAIL: "${ACLED_EMAIL:-}"
-      ACLED_PASSWORD: "${ACLED_PASSWORD:-}"
-      ACLED_ACCESS_TOKEN: "${ACLED_ACCESS_TOKEN:-}"
       NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-}"
       CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
-      AVIATIONSTACK_API: "${AVIATIONSTACK_API:-}"
       TRAVELPAYOUTS_API_TOKEN: "${TRAVELPAYOUTS_API_TOKEN:-}"
     # Docker secrets (recommended for API keys — keeps them out of docker inspect).
     # Create secrets/ dir with one file per key, then uncomment below.
@@ -89,14 +81,19 @@ services:
     image: ghcr.io/koala73/worldmonitor-ais-relay:${WM_IMAGE_TAG:-main}
     container_name: worldmonitor-ais-relay
     environment:
+      WM_TV_SELFHOSTED: "1"
+      WM_TV_AIS_ENABLED: "${WM_TV_AIS_ENABLED:-0}"
+      WM_TV_TELEGRAM_ENABLED: "${WM_TV_TELEGRAM_ENABLED:-0}"
       RELAY_SHARED_SECRET: "${RELAY_SHARED_SECRET:?RELAY_SHARED_SECRET required — generate with: openssl rand -hex 32}"
       AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
+      TELEGRAM_API_ID: "${TELEGRAM_API_ID:-}"
+      TELEGRAM_API_HASH: "${TELEGRAM_API_HASH:-}"
+      TELEGRAM_SESSION: "${TELEGRAM_SESSION:-}"
       FINNHUB_API_KEY: "${FINNHUB_API_KEY:-}"
       MARKET_YAHOO_REFRESH_INTERVAL_MS: "${MARKET_YAHOO_REFRESH_INTERVAL_MS:-900000}"
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       UPSTASH_ALLOW_INSECURE_HTTP: "true"
-      UCDP_ACCESS_TOKEN: "${UCDP_ACCESS_TOKEN:-}"
       # Optional on-demand recovery; never used by the global military seeder.
       OPENSKY_CLIENT_ID: "${OPENSKY_CLIENT_ID:-}"
       OPENSKY_CLIENT_SECRET: "${OPENSKY_CLIENT_SECRET:-}"
@@ -129,12 +126,21 @@ services:
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       UPSTASH_ALLOW_INSECURE_HTTP: "true"
       WORLDMONITOR_RELAY_KEY: "${WORLDMONITOR_RELAY_KEY:-${RELAY_SHARED_SECRET:-}}"
+      # Fixed local AIS snapshot auth for military-CII only, never a provider.
+      RELAY_SHARED_SECRET: "${RELAY_SHARED_SECRET:-}"
+      WM_TV_AIS_ENABLED: "${WM_TV_AIS_ENABLED:-0}"
       # Public endpoints require no key, but dashboard caching requires rights.
       WM_TV_KALSHI_AUTHORIZED: "${WM_TV_KALSHI_AUTHORIZED:-0}"
       UCDP_ACCESS_TOKEN: "${UCDP_ACCESS_TOKEN:-}"
       NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-}"
       # Least privilege: Account / Radar / Read, not a global administrator key.
       CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
+      # Only this job receives LLM keys; opt-in alone never enables a paid model.
+      WM_TV_FORECASTS_ENABLED: "${WM_TV_FORECASTS_ENABLED:-0}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      LLM_API_URL: "${LLM_API_URL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
     # Seed children inherit an explicit per-job allowlist, never this whole env.
     # Existing FAA/RSS, Feodo and C2Intel schedules and credentials stay unchanged.
     depends_on:

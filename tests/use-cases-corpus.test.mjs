@@ -14,7 +14,7 @@ import {
   buildCorpus,
   gitFileLastmod,
   WORLD_MONITOR_ORG,
-} from '../scripts/build-crawlable-corpus.mjs';
+} from './helpers/historical-corpus.mjs';
 import {
   HANDOFF_PRESERVE_SCRIPT,
   USE_CASE_PAGES,

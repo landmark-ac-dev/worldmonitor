@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import { listSatellites } from '../server/worldmonitor/intelligence/v1/list-satellites';
 import { listSecurityAdvisories } from '../server/worldmonitor/intelligence/v1/list-security-advisories';
 import { searchGdeltDocuments } from '../server/worldmonitor/intelligence/v1/search-gdelt-documents';
+import { drainResponseHeaders } from '../server/_shared/response-headers';
 
 const INTEL_TOPIC_IDS = ['military', 'cyber', 'nuclear', 'sanctions', 'intelligence', 'maritime'];
 const MIN_ADVISORY_COUNTRY_COVERAGE = 100;
@@ -37,7 +38,7 @@ function mockRedis(t: { mock: { method: typeof import('node:test').mock.method }
 for (const [name, call, empty, present, malformed, mixed] of [
   [
     'satellites',
-    () => listSatellites({} as never, { country: '' }),
+    (request = new Request('https://app.example/satellites')) => listSatellites({ request } as never, { country: '' }),
     { satellites: [] },
     { satellites: [satellite] },
     [{ satellites: [null] }, { satellites: [{ ...satellite, line1: 'broken' }] }],
@@ -45,7 +46,7 @@ for (const [name, call, empty, present, malformed, mixed] of [
   ],
   [
     'advisories',
-    () => listSecurityAdvisories({} as never, {}),
+    (request = new Request('https://app.example/advisories')) => listSecurityAdvisories({ request } as never, {}),
     // The response always carries the register fields; a confirmed-empty seed
     // serves them empty.
     { advisories: [], byCountry: {}, registerLevels: [], fetchedAt: 0 },
@@ -56,15 +57,26 @@ for (const [name, call, empty, present, malformed, mixed] of [
 ] as const) {
   test(`${name}: empty/hit succeed; miss, malformed and Redis failure are unavailable; repaired seed recovers`, async t => {
     const redis = mockRedis(t);
+    const assertUnavailable = async () => {
+      const request = new Request(`https://app.example/${name}`);
+      if (name === 'advisories') {
+        assert.deepEqual(await call(request), empty);
+        assert.deepEqual(drainResponseHeaders(request), { 'X-No-Cache': '1', 'X-Data-Status': 'unavailable' });
+      } else {
+        await assert.rejects(() => call(request), (e: { statusCode?: number }) => e.statusCode === 503);
+      }
+    };
     for (const invalid of [null, {}, ...malformed, { ...present, fallback: true }]) {
       redis.value = invalid;
-      await assert.rejects(call, (e: { statusCode?: number }) => e.statusCode === 503, JSON.stringify(invalid));
+      await assertUnavailable();
     }
     redis.failure = true;
-    await assert.rejects(call, (e: { statusCode?: number }) => e.statusCode === 503);
+    await assertUnavailable();
     redis.failure = false;
     redis.value = empty;
-    assert.deepEqual(await call(), empty);
+    const quietRequest = new Request(`https://app.example/${name}`);
+    assert.deepEqual(await call(quietRequest), empty);
+    assert.equal(drainResponseHeaders(quietRequest), undefined, 'confirmed empty has no unavailable marker');
     redis.value = present;
     const response = await call() as { satellites?: unknown[]; advisories?: unknown[] };
     assert.equal((response.satellites ?? response.advisories)?.length, 1);
@@ -128,7 +140,7 @@ test('GDELT: one untitled article in the seed is dropped, the valid articles are
   assert.deepEqual(response.articles, [article]);
 });
 
-test('generated intelligence routes preserve unavailable HTTP status and successful empty bodies', async t => {
+test('generated intelligence routes distinguish unavailable responses from confirmed empty bodies', async t => {
   const { createIntelligenceServiceRoutes } = await import('../src/generated/server/worldmonitor/intelligence/v1/service_server');
   const { mapErrorToResponse } = await import('../server/error-mapper');
   const routes = createIntelligenceServiceRoutes({ listSatellites, listSecurityAdvisories } as never, { onError: mapErrorToResponse });
@@ -140,11 +152,21 @@ test('generated intelligence routes preserve unavailable HTTP status and success
     const route = routes.find(candidate => candidate.path.endsWith(suffix))!;
     for (const unavailable of [null, malformed]) {
       redis.value = unavailable;
-      assert.equal((await route.handler(new Request(`https://app.example${route.path}`))).status, 503);
+      const request = new Request(`https://app.example${route.path}`);
+      const response = await route.handler(request);
+      if (suffix === 'list-security-advisories') {
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), empty);
+        assert.deepEqual(drainResponseHeaders(request), { 'X-No-Cache': '1', 'X-Data-Status': 'unavailable' });
+      } else {
+        assert.equal(response.status, 503);
+      }
     }
     redis.value = empty;
-    const recovered = await route.handler(new Request(`https://app.example${route.path}`));
+    const recoveredRequest = new Request(`https://app.example${route.path}`);
+    const recovered = await route.handler(recoveredRequest);
     assert.equal(recovered.status, 200);
     assert.deepEqual(await recovered.json(), empty);
+    assert.equal(drainResponseHeaders(recoveredRequest), undefined);
   }
 });

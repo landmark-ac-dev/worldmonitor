@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import YAML from 'yaml';
 
-import * as crawlableCorpus from '../scripts/build-crawlable-corpus.mjs';
+import * as crawlableCorpus from './helpers/historical-corpus.mjs';
 
 const repoRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
 

@@ -62,7 +62,7 @@ several minutes when providers fail. Each lane serializes its own children;
 military/signals/CII remain independent of slower collectors.
 
 Keyless base intervals: GDELT 15m, US/Australia advisories 45m, GPSJam 6h,
-GDELT-only unrest 15m, prediction markets 30m, military 4m, cross-source 5m
+GDELT-only unrest 15m, prediction markets 30m, military 4m, military-CII 5m, cross-source 5m
 after upstream attempts, local CII warm 8m. GPS uses its daily source date;
 fresh fetch time does not make yesterday's observations current.
 
@@ -86,3 +86,32 @@ fresh worldwide snapshot. The four lanes are bounded by a 2-GiB container limit.
 Optional OpenSky credentials serve existing on-demand relay recovery only. The
 global military seeder stays adsb.lol-first and does not spend metered OpenSky
 credits even when those credentials exist. No free account/key is issued by this PR.
+
+## Credentialed opt-ins (off by default)
+
+- AIS: `WM_TV_AIS_ENABLED=1` plus `AISSTREAM_API_KEY` in relay only.
+- Telegram: `WM_TV_TELEGRAM_ENABLED=1` plus all of
+  `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_SESSION` in relay only.
+- Forecasts: `WM_TV_FORECASTS_ENABLED=1` plus `OPENROUTER_API_KEY`, or complete
+  `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL` for an allowlisted local server.
+  Runs hourly after cross-source inputs have been attempted. Free OpenRouter
+  models only, all token/request/image price ceilings zero, no paid fallback,
+  stage override or redirect escape. Free quota exhaustion preserves unavailable
+  or last-good state. Generic endpoints must be local, not arbitrary paid APIs.
+
+No LLM keys are forwarded to the app or relay, so setting a forecast key cannot
+activate the relay's paid classifier. CII warm requests remain local. In this
+Docker mode ACLED, Reddit/WSB, AviationStack, OREF and paid BestTime collection
+stay off. Public PizzINT stays enabled, subject to real upstream observations.
+These gates do not alter other hosted deployments that omit `WM_TV_SELFHOSTED`.
+
+The military-CII aggregation runs before CII warming. AIS disabled means an
+explicitly partial flights-only aggregate; AIS enabled requires a connected,
+ready snapshot before combining maritime counts. Unavailable inputs preserve
+last-good data without advancing its freshness. The local relay exclusively
+publishes theater posture from recent cached flights plus real AIS candidates;
+it does not poll adsb.lol or OpenSky in the background. This prevents duplicate
+ADS-B calls, background OpenSky credits and flight-only overwrites of vessel counts.
+
+Policy references: [OpenRouter free variants](https://openrouter.ai/docs/guides/routing/model-variants/free),
+[price ceilings](https://openrouter.ai/docs/guides/routing/provider-selection).

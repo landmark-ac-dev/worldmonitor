@@ -1552,7 +1552,12 @@ for (const initialZoom of [1.5, 4]) {
     const beforeWheel = host.contexts.length;
     const bounds = await frame.locator('#mapContainer canvas').first().boundingBox();
     expect(bounds).not.toBeNull();
-    await page.mouse.move(bounds!.x + bounds!.width * 0.7, bounds!.y + bounds!.height * 0.7);
+    // The marker's tooltip occupies the lower-right canvas area after its
+    // click. Hover an unobstructed canvas point with actionability checks so
+    // the trusted wheel reaches OrbitControls, not scrollable tooltip text.
+    await frame.locator('#mapContainer canvas').first().hover({ position: {
+      x: bounds!.width * 0.15, y: bounds!.height * 0.2,
+    } });
     await page.mouse.wheel(0, -400);
     await expect.poll(() => host.contexts.length).toBeGreaterThan(beforeWheel);
     const wheel = await frame.locator('body').evaluate(() => (window as unknown as GlobeMovementWindow).__newsMap.getState().zoom);

@@ -44,7 +44,7 @@ describe('SPA fallback scope (#6575)', () => {
   it('serves the dashboard document only from the enumerated client History routes', () => {
     assert.deepEqual(
       dashboardRewrites().map((r) => r.source).sort(),
-      ['/dashboard', '/stocks', '/stocks/:symbol', '/story'],
+      ['/dashboard', '/stocks', '/stocks/:symbol', '/story', '/tv'],
       'inventory: /dashboard itself plus the client History routes',
     );
     const story = vercel.rewrites.find((r) => r.source === '/story');
@@ -64,6 +64,7 @@ describe('SPA fallback scope (#6575)', () => {
     assert.equal(dashboardShadow('/stocks')?.destination, DASHBOARD_HTML_DESTINATION);
     assert.equal(dashboardShadow('/stocks/AAPL')?.destination, DASHBOARD_HTML_DESTINATION);
     assert.equal(dashboardShadow('/story')?.destination, DASHBOARD_HTML_DESTINATION);
+    assert.equal(dashboardShadow('/tv')?.destination, DASHBOARD_HTML_DESTINATION);
     assert.equal(dashboardShadow('/stocks/foo/bar'), undefined, 'nested /stocks paths must 404, not soft-404 the SPA');
   });
 
@@ -71,6 +72,7 @@ describe('SPA fallback scope (#6575)', () => {
     const dest = (source) => vercel.redirects.find((r) => r.source === source)?.destination;
     assert.equal(dest('/dashboard/'), '/dashboard');
     assert.equal(dest('/story/'), '/story');
+    assert.equal(dest('/tv/'), '/tv');
     assert.equal(dest('/stocks/'), '/stocks');
     assert.equal(dest('/stocks/:symbol/'), '/stocks/:symbol');
   });

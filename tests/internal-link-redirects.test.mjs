@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
 
-import { buildCorpus, GENERATED_DIRS } from '../scripts/build-crawlable-corpus.mjs';
+import { buildCorpus, GENERATED_DIRS } from './helpers/historical-corpus.mjs';
 import { getRootlessDocsDestination } from '../src/config/docs-root-redirects.ts';
 import { LEGAL_DOCUMENT_DIGESTS } from '../shared/legal.ts';
 

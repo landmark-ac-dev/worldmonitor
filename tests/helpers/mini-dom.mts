@@ -74,6 +74,15 @@ export class MiniNode extends EventTarget {
     });
   }
 
+  prepend(...children: Array<MiniElement | MiniText | MiniDocumentFragment | string | number | null | undefined>): void {
+    const fragment = new MiniDocumentFragment();
+    fragment.append(...children);
+    const reference = this.firstChild;
+    for (const child of [...fragment.childNodes]) {
+      this.insertBefore(child, reference);
+    }
+  }
+
   removeChild<T extends MiniElement | MiniText | MiniDocumentFragment>(child: T): T {
     const index = this.childNodes.indexOf(child);
     if (index >= 0) {

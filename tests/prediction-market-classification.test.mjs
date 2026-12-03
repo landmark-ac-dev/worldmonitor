@@ -55,9 +55,18 @@ describe('Kalshi public landing and market identity', () => {
     title: 'Where will Trump and Putin next meet?', series_ticker: 'KXPUTINDJTLOCATION', event_ticker: 'KXPUTINDJTLOCATION-29',
     markets: [{ ticker: 'KXPUTINDJTLOCATION-29-PRC', event_ticker: 'KXPUTINDJTLOCATION-29', yes_sub_title: 'China', last_price_dollars: '0.70', previous_price_dollars: '0.68', volume_fp: '30000', market_type: 'binary', status: 'active' }],
   };
-  const subject = new Function(...Object.keys(predictionScoring), 'fetchKalshiEvents', `${body}\nreturn { kalshiCountryCandidate, fetchKalshiMarkets };`)(
-    ...Object.values(predictionScoring), async () => ({ events: [event], complete: true }),
-  );
+  const makeSubject = (allowed, fetchEvents) => new Function(
+    ...Object.keys(predictionScoring), 'fetchKalshiEvents', 'kalshiCollectionAllowed',
+    `${body}\nreturn { kalshiCountryCandidate, fetchKalshiMarkets };`,
+  )(...Object.values(predictionScoring), fetchEvents, () => allowed);
+  const subject = makeSubject(true, async () => ({ events: [event], complete: true }));
+
+  it('skips collection before reading upstream when dashboard caching is not authorized', async () => {
+    let reads = 0;
+    const held = makeSubject(false, async () => { reads++; throw new Error('Unexpected upstream read'); });
+    assert.deepEqual(await held.fetchKalshiMarkets(), { featured: [], countryCandidates: [], complete: true });
+    assert.equal(reads, 0);
+  });
 
   it('uses explicit series provenance for both country and featured links', async () => {
     const result = await subject.fetchKalshiMarkets();

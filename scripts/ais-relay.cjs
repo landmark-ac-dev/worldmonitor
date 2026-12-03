@@ -24,6 +24,7 @@ const { execFile } = require('child_process');
 const crypto = require('crypto');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
+const { isTvSelfHosted, resolveTvSourceGate, tvSourceSkipMessage } = require('./lib/tv-credential-gates.cjs');
 const { parseProxyConfig, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
 const { parseWidgetAgentResponse } = require('./_widget-response-parser.cjs');
 const { WIDGET_DATA_CATALOG, buildWidgetDataUrl } = require('./_widget-data-policy.cjs');
@@ -181,7 +182,10 @@ const RELAY_TEST_MODE = process.env.RELAY_TEST_MODE === 'true';
 const AISSTREAM_URL = RELAY_TEST_MODE && process.env.AISSTREAM_URL
   ? process.env.AISSTREAM_URL
   : 'wss://stream.aisstream.io/v0/stream';
-const API_KEY = process.env.AISSTREAM_API_KEY || process.env.VITE_AISSTREAM_API_KEY;
+const tvAisGate = resolveTvSourceGate('ais');
+const API_KEY = tvAisGate.local
+  ? (tvAisGate.enabled ? process.env.AISSTREAM_API_KEY.trim() : '')
+  : (process.env.AISSTREAM_API_KEY || process.env.VITE_AISSTREAM_API_KEY);
 const PORT = process.env.PORT || 3004;
 // Unset = every interface, which Railway and the Docker network need. A native
 // install with no container boundary sets RELAY_BIND_HOST=127.0.0.1.
@@ -196,7 +200,9 @@ const RELAY_SELF_HOST = !RELAY_BIND_HOST || RELAY_BIND_HOST === '0.0.0.0' || REL
 // the server listens on, and `http://localhost:0` fails outright.
 let relayBoundPort = PORT;
 
-if (!API_KEY) {
+if (tvAisGate.local && !tvAisGate.enabled) {
+  console.log(tvSourceSkipMessage('ais', tvAisGate));
+} else if (!API_KEY) {
   console.warn('[Relay] AIS disabled: AISSTREAM_API_KEY is not set (other relay and seed services remain available)');
 }
 
@@ -325,12 +331,12 @@ const PROXY_URL = process.env.PROXY_URL || ''; // generic residential proxy (US 
 
 // Tzeva Adom (primary) + OREF (fallback) siren alerts
 const TZEVA_ADOM_URL = 'https://api.tzevaadom.co.il/notifications';
-const OREF_PROXY_AUTH = process.env.OREF_PROXY_AUTH || ''; // format: user:pass@host:port
+const OREF_PROXY_AUTH = isTvSelfHosted() ? '' : (process.env.OREF_PROXY_AUTH || ''); // format: user:pass@host:port
 const OREF_ALERTS_URL = 'https://www.oref.org.il/WarningMessages/alert/alerts.json';
 const OREF_HISTORY_URL = 'https://www.oref.org.il/WarningMessages/alert/History/AlertsHistory.json';
 const OREF_POLL_INTERVAL_MS = Math.max(30_000, Number(process.env.OREF_POLL_INTERVAL_MS || 300_000));
 const OREF_PROXY_AVAILABLE = !!OREF_PROXY_AUTH;
-const SIREN_ALERTS_ENABLED = true; // Tzeva Adom is free, no proxy needed
+const SIREN_ALERTS_ENABLED = !isTvSelfHosted(); // local TV keeps the OREF/siren feed off
 
 // Hebrew→English translation dictionaries for siren alerts
 const OREF_THREAT_TRANSLATIONS = (() => {
@@ -1224,7 +1230,10 @@ function readTelegramNumberEnv(name, fallback, min = 0, max = Number.POSITIVE_IN
   return Math.min(max, Math.max(min, finite));
 }
 
-const TELEGRAM_ENABLED = Boolean(process.env.TELEGRAM_API_ID && process.env.TELEGRAM_API_HASH && process.env.TELEGRAM_SESSION);
+const tvTelegramGate = resolveTvSourceGate('telegram');
+const TELEGRAM_ENABLED = tvTelegramGate.local ? tvTelegramGate.enabled
+  : Boolean(process.env.TELEGRAM_API_ID && process.env.TELEGRAM_API_HASH && process.env.TELEGRAM_SESSION);
+if (tvTelegramGate.local && !tvTelegramGate.enabled) console.log(tvSourceSkipMessage('telegram', tvTelegramGate));
 const TELEGRAM_POLL_INTERVAL_FLOOR_MS = RELAY_TEST_MODE ? 10 : 15_000;
 const TELEGRAM_POLL_INTERVAL_MS = Math.max(
   TELEGRAM_POLL_INTERVAL_FLOOR_MS,
@@ -3343,6 +3352,7 @@ async function seedUcdpEvents() {
 }
 
 async function startUcdpSeedLoop() {
+  if (isTvSelfHosted()) { console.log('[TV:ucdp] relay seed skipped: credential-gated local runner owns this source'); return; }
   if (!UPSTASH_ENABLED) {
     console.log('[UCDP] Disabled (no Upstash Redis)');
     return;
@@ -4514,7 +4524,7 @@ async function startMarketDataSeedLoop() {
 // AviationStack API key — used only by the /aviationstack live proxy below.
 // The aviation + NOTAM background seeds that used to live here were
 // consolidated into scripts/seed-aviation.mjs (standalone Railway cron).
-const AVIATIONSTACK_API_KEY = process.env.AVIATIONSTACK_API || '';
+const AVIATIONSTACK_API_KEY = isTvSelfHosted() ? '' : (process.env.AVIATIONSTACK_API || '');
 
 // In-process dedup sets for non-aviation seed notifications (cyber + UCDP).
 // These track IDs already queued within a seed process's lifetime so the
@@ -6541,8 +6551,10 @@ const THEATER_POSTURE_SOURCE_COUNT_KEYS = Object.freeze({
   'adsb.lol': 'adsbLol',
   wingbits: 'wingbits',
   'vessel-only': 'vesselOnly',
+  'local-cache': 'localCache',
 });
-const theaterPostureSourceCounts = { opensky: 0, adsbLol: 0, wingbits: 0, vesselOnly: 0 };
+const theaterPostureSourceCounts = { opensky: 0, adsbLol: 0, wingbits: 0, vesselOnly: 0,
+  ...(isTvSelfHosted() ? { localCache: 0 } : {}) };
 let theaterPostureEmptyRejections = 0;
 let theaterPostureLastRun = null;
 
@@ -6550,29 +6562,66 @@ async function seedTheaterPosture() {
   const t0 = Date.now();
   let flights = [];
   let flightSource = 'vessel-only';
-  const adsbLol = await fetchTheaterFlightsFromAdsbLol();
-  if (adsbLol !== null) {
-    // null = fetch error (fall through); [] = success, no theater traffic (stop here).
-    // adsb.lol is the normal theater source so this background loop does not
-    // independently consume the authenticated OpenSky daily credit pool.
-    flights = adsbLol;
-    if (flights.length > 0) flightSource = 'adsb.lol';
+  const localMode = isTvSelfHosted();
+  let flightCacheFetchedAt = null;
+  if (localMode) {
+    // The scheduled military collector owns the sole background aircraft
+    // request. Reuse its canonical envelope without spending another anonymous
+    // adsb.lol allowance or falling through to Wingbits/OpenSky. AIS candidates
+    // still flow through calculateTheaterPostures below for real naval counts.
+    const cached = await envelopeRead('military:flights:v1');
+    const fetchedAt = Number(cached?.fetchedAt);
+    const ageMs = t0 - fetchedAt;
+    if (Number.isFinite(fetchedAt) && ageMs >= 0 && ageMs <= 15 * 60_000 && Array.isArray(cached?.flights)) {
+      flightCacheFetchedAt = fetchedAt;
+      const seen = new Set();
+      flights = cached.flights.filter((flight) => {
+        if (!flight || typeof flight !== 'object' || flight.onGround === true) return false;
+        if (!Number.isFinite(flight.lat) || !Number.isFinite(flight.lon)
+            || Math.abs(flight.lat) > 90 || Math.abs(flight.lon) > 180) return false;
+        if (!POSTURE_THEATERS.some((theater) => flight.lat >= theater.bounds.south && flight.lat <= theater.bounds.north
+            && flight.lon >= theater.bounds.west && flight.lon <= theater.bounds.east)) return false;
+        const seenAt = Number(flight.lastSeenMs ?? fetchedAt);
+        if (!Number.isFinite(seenAt) || t0 - seenAt < 0 || t0 - seenAt > 15 * 60_000) return false;
+        const id = String(flight.hexCode || flight.id || '');
+        if (!id || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      }).map((flight) => ({
+        id: flight.hexCode || flight.id, callsign: flight.callsign || '',
+        lat: flight.lat, lon: flight.lon,
+        altitude: flight.altitude || 0, heading: flight.heading || 0, speed: flight.speed || 0,
+        aircraftType: flight.aircraftType || theaterDetectAircraftType(flight.callsign),
+      }));
+      if (flights.length) flightSource = 'local-cache';
+    }
   } else {
-    const wb = await fetchTheaterFlightsFromWingbits();
-    if (wb && wb.length > 0) {
-      flights = wb;
-      flightSource = 'wingbits';
+    const adsbLol = await fetchTheaterFlightsFromAdsbLol();
+    if (adsbLol !== null) {
+      // null = fetch error (fall through); [] = success, no theater traffic (stop here).
+      // adsb.lol is the normal theater source so this background loop does not
+      // independently consume the authenticated OpenSky daily credit pool.
+      flights = adsbLol;
+      if (flights.length > 0) flightSource = 'adsb.lol';
     } else {
-      try {
-        flights = await fetchTheaterFlightsFromOpenSky();
-        if (flights.length > 0) flightSource = 'opensky';
-      } catch (e) {
-        console.warn(`[TheaterPosture] OpenSky failed: ${e?.message || e}`);
+      const wb = await fetchTheaterFlightsFromWingbits();
+      if (wb && wb.length > 0) {
+        flights = wb;
+        flightSource = 'wingbits';
+      } else {
+        try {
+          flights = await fetchTheaterFlightsFromOpenSky();
+          if (flights.length > 0) flightSource = 'opensky';
+        } catch (e) {
+          console.warn(`[TheaterPosture] OpenSky failed: ${e?.message || e}`);
+        }
       }
     }
   }
   if (flights.length === 0) {
-    console.warn('[TheaterPosture] No military flights from adsb.lol, OpenSky, or Wingbits — continuing with vessel-only posture');
+    console.warn(localMode
+      ? '[TheaterPosture] No recent local military-flight cache — continuing with vessel-only posture'
+      : '[TheaterPosture] No military flights from adsb.lol, OpenSky, or Wingbits — continuing with vessel-only posture');
   }
   const theaters = calculateTheaterPostures(flights);
   const totalVessels = theaters.reduce((sum, t) => sum + t.trackedVessels, 0);
@@ -6591,7 +6640,8 @@ async function seedTheaterPosture() {
     console.warn(`[TheaterPosture] Rejected empty publication: no military flights or vessels; preserving last-known-good data [${elapsed}s]`);
     return;
   }
-  const payload = { theaters, provider: flightSource };
+  const payload = { theaters, provider: flightSource,
+    ...(localMode ? { inputOrigin: 'local-cache+ais-candidates', flightCacheFetchedAt } : {}) };
   const publicationId = `ais-relay:${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const lockResult = await upstashSetNx(THEATER_POSTURE_LOCK_KEY, publicationId, THEATER_POSTURE_LOCK_TTL_SECONDS);
   if (lockResult !== 'new') {
@@ -6625,6 +6675,7 @@ async function seedTheaterPosture() {
     theaterPostureLastRun = {
       ...(published ? { seededAt: completedAt } : { attemptedAt: completedAt }),
       source: flightSource,
+      ...(localMode ? { inputOrigin: 'local-cache+ais-candidates', flightCacheFetchedAt } : {}),
       flightCount: flights.length,
       vesselCount: totalVessels,
       published,
@@ -6731,6 +6782,7 @@ async function seedCiiWarmPing() {
 }
 
 function startCiiWarmPingLoop() {
+  if (isTvSelfHosted()) { console.log('[TV:cii] relay warm-ping skipped: local runner owns the public local route'); return; }
   console.log(`[CII] Warm-ping loop starting (interval ${CII_WARM_PING_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('CII', 'seed-meta:intelligence:risk-scores', CII_WARM_PING_INTERVAL_MS, seedCiiWarmPing, (e) => console.warn('[CII] Initial warm-ping error:', e?.message || e), (e) => console.warn('[CII] Warm-ping error:', e?.message || e));
 }
@@ -8317,6 +8369,7 @@ async function seedSocialVelocity() {
 }
 
 async function startSocialVelocitySeedLoop() {
+  if (isTvSelfHosted()) { console.log('[TV:reddit] skipped: source prohibited'); return; }
   if (!UPSTASH_ENABLED) {
     console.log('[SocialVelocity] Disabled (no Upstash Redis)');
     return;
@@ -8506,6 +8559,7 @@ async function seedWsbTickers() {
 }
 
 async function startWsbTickersSeedLoop() {
+  if (isTvSelfHosted()) { console.log('[TV:wsb] skipped: Reddit source prohibited'); return; }
   if (!UPSTASH_ENABLED) {
     console.log('[WsbTickers] Disabled (no Upstash Redis)');
     return;
@@ -8962,7 +9016,7 @@ async function seedPizzint() {
     const hasPrimaryReading = raw?.data.some(d => d.data_freshness === 'fresh'
       && Number.isFinite(d.current_popularity) && d.current_popularity >= 0
       && (d.current_popularity > 0 || d.is_closed_now));
-    const besttimeKey = hasPrimaryReading ? '' : (process.env.BESTTIME_API_KEY_PRIVATE || '');
+    const besttimeKey = hasPrimaryReading || isTvSelfHosted() ? '' : (process.env.BESTTIME_API_KEY_PRIVATE || '');
     const fallback = besttimeKey ? await fetchPizzintBestTimeLocations(besttimeKey) : null;
     if (!raw && !fallback) return;
 

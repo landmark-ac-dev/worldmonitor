@@ -76,10 +76,17 @@ function assertRequiredRelaySecretWiring(compose: string): void {
     relaySecret,
     'worldmonitor and ais-relay must receive the same required secret expansion',
   );
+  // Compose cannot start without the two required guards above. Reuse that
+  // operator secret only for local warm RPCs and the seed runner's AIS read;
+  // these fallbacks must never become literal defaults or arbitrary exposures.
+  const warmKey = '${WORLDMONITOR_RELAY_KEY:-${RELAY_SHARED_SECRET:-}}';
+  assert.equal(parsed.services?.worldmonitor?.environment?.WORLDMONITOR_RELAY_KEY, warmKey);
+  assert.equal(parsed.services?.['tv-seeds']?.environment?.WORLDMONITOR_RELAY_KEY, warmKey);
+  assert.equal(parsed.services?.['tv-seeds']?.environment?.RELAY_SHARED_SECRET, '${RELAY_SHARED_SECRET:-}');
   assert.deepEqual(
     allRelaySecretExpansions,
-    [worldmonitorSecret, relaySecret],
-    'the two consumer mappings must be the only RELAY_SHARED_SECRET expansions, with no bare or defaulted bypass',
+    [worldmonitorSecret, '${RELAY_SHARED_SECRET:-}', relaySecret, '${RELAY_SHARED_SECRET:-}', '${RELAY_SHARED_SECRET:-}'],
+    'only required app/relay secrets and the three scoped local seed/RPC references may expand RELAY_SHARED_SECRET',
   );
 }
 
@@ -227,8 +234,8 @@ describe('docker self-hosting — no default credentials (#3804)', () => {
     );
     assert.match(
       worldmonitor,
-      /WORLDMONITOR_RELAY_KEY:\s*"\$\{WORLDMONITOR_RELAY_KEY:-\}"/,
-      'worldmonitor must receive the same WORLDMONITOR_RELAY_KEY so the gateway can accept the Classify digest fetch',
+      /WORLDMONITOR_RELAY_KEY:\s*"\$\{WORLDMONITOR_RELAY_KEY:-\$\{RELAY_SHARED_SECRET:-\}\}"/,
+      'worldmonitor must accept the operator relay key or the required local shared-secret fallback for seed warm RPCs',
     );
     assert.doesNotMatch(
       relay,
@@ -280,6 +287,20 @@ describe('docker self-hosting — no default credentials (#3804)', () => {
       () => assertRequiredRelaySecretWiring(compose),
       /worldmonitor must receive RELAY_SHARED_SECRET through its environment mapping/,
     );
+  });
+
+  it('rejects default-secret bypasses and unscoped seed secret exposure', async () => {
+    const compose = await read('docker-compose.yml');
+    const required = '${RELAY_SHARED_SECRET:?RELAY_SHARED_SECRET required — generate with: openssl rand -hex 32}';
+    for (const bypass of ['${RELAY_SHARED_SECRET:-}', '${RELAY_SHARED_SECRET:-public-default}']) {
+      assert.throws(() => assertRequiredRelaySecretWiring(compose.replace(required, bypass)));
+    }
+    assert.throws(() => assertRequiredRelaySecretWiring(
+      compose.replace('${WORLDMONITOR_RELAY_KEY:-${RELAY_SHARED_SECRET:-}}', '${WORLDMONITOR_RELAY_KEY:-public-default}'),
+    ));
+    assert.throws(() => assertRequiredRelaySecretWiring(
+      `${compose}\n# unscoped: \${RELAY_SHARED_SECRET:-}\n`,
+    ));
   });
 
   it('SELF_HOSTING.md instructions reference $REDIS_TOKEN, not the literal wm-local-token', async () => {

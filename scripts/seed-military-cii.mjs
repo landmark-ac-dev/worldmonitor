@@ -46,6 +46,8 @@ loadEnvFile(import.meta.url);
 const LIVE_KEY = 'intelligence:military-cii:v1';
 const LIVE_TTL = 3600;
 const RELAY_TIMEOUT_MS = 15_000;
+const TV_FLIGHTS_MAX_AGE_MS = 15 * 60_000;
+const isTvSelfHosted = () => process.env.WM_TV_SELFHOSTED === '1';
 
 // ── Country reference tables (mirror server/.../get-risk-scores.ts + _shared.ts) ──────
 
@@ -310,11 +312,19 @@ async function redisSetJson(url, token, key, value, ttl) {
   await redisCommand(url, token, ['SET', key, JSON.stringify(value), 'EX', ttl]);
 }
 
-async function readMilitaryFlights(readJson) {
+async function readMilitaryFlights(readJson, { now = Date.now } = {}) {
   try {
     const flightsData = await readJson('military:flights:v1');
     const flights = Array.isArray(flightsData?.flights) ? flightsData.flights : [];
-    return { ok: flights.length > 0, flights };
+    if (isTvSelfHosted() && flights.length > 0) {
+      const fetchedAt = flightsData.fetchedAt;
+      const age = now() - fetchedAt;
+      if (typeof fetchedAt !== 'number' || !Number.isFinite(fetchedAt) || fetchedAt <= 0
+        || !Number.isFinite(age) || age < 0 || age > TV_FLIGHTS_MAX_AGE_MS) {
+        return { ok: false, flights: [], reason: 'military flights timestamp missing or stale' };
+      }
+    }
+    return { ok: flights.length > 0, flights, ...(isTvSelfHosted() ? { fetchedAt: flightsData?.fetchedAt } : {}) };
   } catch (err) {
     return { ok: false, flights: [], error: err };
   }
@@ -323,6 +333,13 @@ async function readMilitaryFlights(readJson) {
 async function preserveLastGoodMilitaryCii(url, token, reason, missingSuffix = 'skipped publish') {
   const existing = await redisGetJson(url, token, LIVE_KEY).catch(() => null);
   if (existing && existing.byCountry) {
+    if (isTvSelfHosted()) {
+      // Retain the exact bytes (including an envelope), without republishing or
+      // stamping a successful observation over missing inputs.
+      await withRetry(() => redisCommand(url, token, ['EXPIRE', LIVE_KEY, LIVE_TTL]), 2, 1000);
+      console.warn(`  ${reason} — retained last-good ${LIVE_KEY}; freshness unchanged`);
+      return true;
+    }
     await withRetry(() => redisSetJson(url, token, LIVE_KEY, existing, LIVE_TTL), 2, 1000);
     await writeFreshnessMetadata('intelligence', 'military-cii', Object.keys(existing.byCountry).length, 'seed-military-cii', LIVE_TTL);
     console.warn(`  ${reason} — preserved last-good ${LIVE_KEY}`);
@@ -365,10 +382,16 @@ async function fetchRelaySnapshot() {
       const resp = await fetch(`${base}/ais/snapshot?candidates=true`, {
         headers: getRelayHeaders(),
         signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
+        ...(isTvSelfHosted() ? { redirect: 'error' } : {}),
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       return resp.json();
     }, 2, 1000);
+    if (isTvSelfHosted() && (data?.status?.connected !== true || data?.status?.currentPositionReady !== true
+      || !Array.isArray(data?.candidateReports) || !Array.isArray(data?.disruptions))) {
+      console.warn('  relay AIS observation unavailable — preserving last-good military CII');
+      return { ok: false, candidateReports: [], disruptions: [] };
+    }
     // Cap to bound classification work — a hostile/buggy relay must not OOM the job
     // or overrun the lock TTL. Consumers in get-risk-scores cap reads at maxLen=10000.
     const cap = (a) => (Array.isArray(a) ? a.slice(0, 20_000) : []);
@@ -464,20 +487,25 @@ async function main() {
     if (!flightsRead.ok) {
       const reason = flightsRead.error
         ? `military:flights:v1 read failed (${flightsRead.error.message || flightsRead.error})`
-        : 'military:flights:v1 read returned no flights';
+        : flightsRead.reason || 'military:flights:v1 read returned no flights';
       await preserveLastGoodMilitaryCii(url, token, reason);
       return;
     }
     const flights = flightsRead.flights;
 
-    const relay = await fetchRelaySnapshot();
+    const flightsOnly = isTvSelfHosted() && process.env.WM_TV_AIS_ENABLED !== '1';
+    const relay = flightsOnly ? { ok: false, candidateReports: [], disruptions: [] } : await fetchRelaySnapshot();
     console.log(`  inputs: ${flights.length} flights, ${relay.candidateReports.length} vessel candidates, ${relay.disruptions.length} AIS disruptions`);
 
     // Relay unavailable: do NOT overwrite last-good vessel/AIS data with zeros. Re-publish
     // the existing key (refreshing its TTL) so the CII engine keeps the last-good military
     // signal until the relay recovers; fall through to a flights-only publish only when
     // there is no prior key (cold start).
-    if (!relay.ok) {
+    if (!relay.ok && !flightsOnly) {
+      if (isTvSelfHosted()) {
+        await preserveLastGoodMilitaryCii(url, token, 'relay unavailable (maritime input unknown)');
+        return;
+      }
       console.warn(`  relay unavailable - preserving last-good complete military CII if present; ${flights.length} freshly read flights will not be published unless this is a cold start`);
       if (await preserveLastGoodMilitaryCii(url, token, 'relay unavailable (vessels/AIS not overwritten)', 'publishing flights-only')) return;
     }
@@ -499,6 +527,7 @@ async function main() {
       byCountry,
       stats: {
         relayOk: relay.ok,
+        ...(isTvSelfHosted() ? { vesselsAvailable: relay.ok, flightsFetchedAt: flightsRead.fetchedAt } : {}),
         flightsInput: flights.length,
         vesselCandidatesInput: relay.ok ? relay.candidateReports.length : 0,
         militaryVesselsClassified: militaryVesselCount,
@@ -509,7 +538,7 @@ async function main() {
 
     await withRetry(() => redisSetJson(url, token, LIVE_KEY, payload, LIVE_TTL), 2, 1000);
     // Freshness record for health/seed monitoring — seed-meta:intelligence:military-cii.
-    await writeFreshnessMetadata('intelligence', 'military-cii', Object.keys(byCountry).length, 'seed-military-cii', LIVE_TTL);
+    await writeFreshnessMetadata('intelligence', 'military-cii', Object.keys(byCountry).length, flightsOnly ? 'military-cii-flights-only' : 'seed-military-cii', LIVE_TTL);
     console.log(`  wrote ${LIVE_KEY}: own ${totals.ownFlights}f/${totals.ownVessels}v, foreign ${totals.foreignFlights}f/${totals.foreignVessels}v across ${Object.keys(byCountry).length} countries`);
   } finally {
     await releaseLock('intelligence:military-cii', runId);
@@ -526,4 +555,4 @@ if (isDirectRun) {
   });
 }
 
-export { aggregate, classifyVessel, analyzeMmsi, geoToCountry, normalizeCountryName, readMilitaryFlights, TIER1_COUNTRIES };
+export { aggregate, classifyVessel, analyzeMmsi, geoToCountry, normalizeCountryName, readMilitaryFlights, main, TIER1_COUNTRIES };

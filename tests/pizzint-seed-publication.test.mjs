@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { __testing__ as health } from '../api/health.js';
+import tvCredentialGates from '../scripts/lib/tv-credential-gates.cjs';
 
 const relay = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
 const envelopeWriter = relay.slice(relay.indexOf('function buildEnvelope('), relay.indexOf('// Envelope-aware read.'));
@@ -31,6 +32,7 @@ function harness() {
   const context = vm.createContext({
     Date: Clock, AbortSignal: { timeout: (ms) => { state.timeouts.push(ms); return AbortSignal.timeout(ms); } }, CHROME_UA: 'test', console: { log: (...args) => state.logs.push(args), warn: (...args) => state.warnings.push(args) },
     process: { env: state.env },
+    isTvSelfHosted: () => tvCredentialGates.isTvSelfHosted(state.env),
     pizzintVenuePoint,
     upstashGet: async (key) => {
       const cached = state.cache.get(key);
@@ -64,6 +66,22 @@ function harness() {
   vm.runInContext(envelopeWriter + envelopeReader + producer, context);
   return { state, seed: () => vm.runInContext('seedPizzint()', context) };
 }
+
+test('TV mode keeps real public PizzINT observations and never calls the paid BestTime fallback', async () => {
+  const { state, seed } = harness();
+  state.env.WM_TV_SELFHOSTED = '1';
+  state.env.BESTTIME_API_KEY_PRIVATE = 'fixture-must-not-be-used';
+  await seed();
+  assert.equal(state.historyCalls[0].provider, 'pizzint');
+  assert.ok(state.cache.has(payloadKey));
+  assert.deepEqual(state.besttimeCalls, []);
+  const previous = structuredClone(state.cache);
+  state.now += 600_000;
+  state.source = emptyResponse;
+  await seed();
+  assert.deepEqual(state.besttimeCalls, []);
+  assert.deepEqual(state.cache, previous, 'missing public observations cannot become invented current data');
+});
 
 test('archives the normalized poll through the real helper', async () => {
   const { state, seed } = harness();

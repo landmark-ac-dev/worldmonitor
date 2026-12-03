@@ -256,7 +256,8 @@ describe('prepare_travel_risk_assessment plan gate through mcpHandler', () => {
   };
   const PRIVATE_VALUES = ['Chiang Mai', '2026-12-03', '2026-12-04', '2026-12-02', '2026-12-06', 'Larkspur'];
 
-  it('sends no part of the trip to logs, tool-call telemetry or usage events', async () => {
+  it('sends no part of the trip to logs, tool-call telemetry or usage events', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-30T12:00:00Z') });
     stubSourceReads();
     // Every telemetry sink on: the structured tool-call log and the Axiom usage events.
     process.env.MCP_TELEMETRY = 'true';

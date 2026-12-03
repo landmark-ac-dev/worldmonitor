@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { describe, it } from 'node:test';
 
 import middleware from '../middleware';
 import { rewriteDocsLocaleHtml } from '../src/config/docs-locale-seo';
 import { DOCS_PAGE_DATES } from '../src/config/docs-page-dates.generated';
-import {
-  buildCorpus,
-  PAGE_TYPES_WITH_ATTRIBUTION,
-  WORLD_MONITOR_ORG,
-} from '../scripts/build-crawlable-corpus.mjs';
+import { PAGE_TYPES_WITH_ATTRIBUTION, WORLD_MONITOR_ORG } from '../scripts/build-crawlable-corpus.mjs';
+import { buildCorpus } from './helpers/historical-corpus.mjs';
 import {
   SOFTWARE_SHARED_PROPERTIES,
   WEBSITE_SHARED_PROPERTIES,
@@ -63,7 +60,10 @@ function generatedCorpusDocuments(): Promise<Map<string, string>> {
     try {
       await buildCorpus({ outDir: corpusDir });
       for (const path of readdirSync(corpusDir, { recursive: true }) as string[]) {
-        if (path.endsWith('.html')) documents.set(`public/${path}`, readFileSync(join(corpusDir, path), 'utf8'));
+        if (path.endsWith('.html')) {
+          const publicPath = `public/${path.split(sep).join('/')}`;
+          documents.set(publicPath, readFileSync(join(corpusDir, path), 'utf8'));
+        }
       }
     } finally {
       rmSync(corpusDir, { recursive: true, force: true });

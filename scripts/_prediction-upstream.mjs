@@ -5,6 +5,12 @@ const DEFAULT_KALSHI_MAX_PAGES = 5;
 const DEFAULT_KALSHI_MARKETS_PAGE_SIZE = 1000;
 const DEFAULT_KALSHI_SERIES_MARKET_MAX_PAGES = 5;
 
+// Public access is not a license for dashboard caching. Hosted policy is
+// unchanged; this new local collector stays held until the operator has rights.
+export function kalshiCollectionAllowed(env = process.env) {
+  return env.WM_TV_SELFHOSTED !== '1' || env.WM_TV_KALSHI_AUTHORIZED === '1';
+}
+
 function requestHeaders(userAgent) {
   return { Accept: 'application/json', 'User-Agent': userAgent };
 }

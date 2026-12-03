@@ -7,7 +7,7 @@ import type {
   CrossSourceSignalType,
   CrossSourceSignalSeverity,
 } from '../../../../src/generated/server/worldmonitor/intelligence/v1/service_server';
-import { readRequiredSeed } from '../../../_shared/required-seed';
+import { readOptionalSeed } from '../../../_shared/optional-seed';
 
 const REDIS_KEY = 'intelligence:cross-source-signals:v1';
 
@@ -77,13 +77,16 @@ function normalizeSignal(s: Record<string, unknown>, index: number): CrossSource
 }
 
 export const listCrossSourceSignals: IntelligenceServiceHandler['listCrossSourceSignals'] = async (
-  _ctx: ServerContext,
+  ctx: ServerContext,
   _req: ListCrossSourceSignalsRequest,
 ): Promise<ListCrossSourceSignalsResponse> => {
-  const payload = await readRequiredSeed(REDIS_KEY, value => {
+  const payload = await readOptionalSeed(ctx.request, REDIS_KEY, value => {
     const data = value as CachedPayload | null;
-    return data && Array.isArray(data.signals) ? data : undefined;
+    if (!data || !Array.isArray(data.signals)) return undefined;
+    if (data.signals.length > 0 && !data.signals.some(signal => signal && typeof signal === 'object' && !Array.isArray(signal))) return undefined;
+    return data;
   });
+  if (!payload) return { signals: [], evaluatedAt: 0, compositeCount: 0 };
   const signals = Array.isArray(payload.signals)
     ? payload.signals.flatMap((signal, index) => (
       signal && typeof signal === 'object' && !Array.isArray(signal)

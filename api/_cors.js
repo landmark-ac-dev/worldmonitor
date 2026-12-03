@@ -39,6 +39,8 @@ const ALLOWED_HEADERS = [
 
 const EXPOSED_HEADERS = [
   'Allow',
+  // Seeded RPC empties are unavailable, not confirmed quiet observations.
+  'X-Data-Status',
   'Mcp-Session-Id',
   'WWW-Authenticate',
   'Retry-After',

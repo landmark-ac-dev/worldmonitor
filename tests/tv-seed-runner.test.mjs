@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { LOCAL_REDIS_URL, TV_SEED_JOBS, localSeedEnvironment, runSeedChild, runTvSeedLoop } from '../docker/tv-seed-runner.mjs';
+import { LOCAL_REDIS_URL, TV_SEED_JOBS, localSeedEnvironment, environmentForJob, dryRunPlan, runSeedChild, runTvSeedLoop } from '../docker/tv-seed-runner.mjs';
 
 const env = { UPSTASH_REDIS_REST_URL: LOCAL_REDIS_URL, UPSTASH_REDIS_REST_TOKEN: 'fake-local-test-token' };
 
@@ -33,7 +33,8 @@ test('scheduler serializes immediate boot jobs, continues after failure and resp
   let running = 0;
   const starts = [];
   const logs = [];
-  await runTvSeedLoop({ env, signal: controller.signal, now: () => now,
+  const legacy = TV_SEED_JOBS.filter(job => job.lane === 'legacy');
+  await runTvSeedLoop({ env, jobs: legacy, signal: controller.signal, now: () => now,
     logger: { log: line => logs.push(line) },
     runChild: async (job, options) => {
       assert.equal(running, 0, 'a previous child must have completed');
@@ -53,7 +54,7 @@ test('scheduler serializes immediate boot jobs, continues after failure and resp
     },
   });
   assert.deepEqual(starts.slice(0, 2).map(entry => entry.name), ['aviation', 'cyber']);
-  for (const job of TV_SEED_JOBS) {
+  for (const job of legacy) {
     const executions = starts.filter(entry => entry.name === job.name);
     assert.ok(executions.length >= 2, `${job.name} must recur`);
     for (let i = 1; i < executions.length; i += 1) {
@@ -115,7 +116,7 @@ test('shutdown terminates the running seed and never starts another scheduled jo
 
   const loopController = new AbortController();
   const starts = [];
-  await runTvSeedLoop({ env, signal: loopController.signal, logger: { log() {} },
+  await runTvSeedLoop({ env, jobs: TV_SEED_JOBS.filter(job => job.lane === 'legacy'), signal: loopController.signal, logger: { log() {} },
     runChild: async job => { starts.push(job.name); loopController.abort(); return { code: 0, aborted: true }; },
     wait: async () => assert.fail('shutdown must not wait for another job'),
   });
@@ -141,7 +142,9 @@ test('Compose keeps the recurrent seeds private, local and free of provider cred
   assert.equal(seeds.build.dockerfile, 'docker/Dockerfile.tv-seeds');
   assert.equal(seeds.environment.UPSTASH_REDIS_REST_URL, LOCAL_REDIS_URL);
   assert.match(seeds.environment.UPSTASH_REDIS_REST_TOKEN, /^\$\{REDIS_TOKEN:\?/);
-  assert.deepEqual(Object.keys(seeds.environment).sort(), ['UPSTASH_ALLOW_INSECURE_HTTP', 'UPSTASH_REDIS_REST_TOKEN', 'UPSTASH_REDIS_REST_URL']);
+  assert.equal(seeds.environment.WM_TV_KALSHI_AUTHORIZED, '${WM_TV_KALSHI_AUTHORIZED:-0}');
+  assert.match(seeds.environment.WORLDMONITOR_RELAY_KEY, /RELAY_SHARED_SECRET/);
+  assert.equal(seeds.env_file, undefined, 'never load all operator/provider credentials');
   assert.equal(seeds.ports, undefined);
   assert.equal(seeds.env_file, undefined);
   assert.equal(seeds.volumes, undefined);
@@ -152,4 +155,57 @@ test('Compose keeps the recurrent seeds private, local and free of provider cred
   assert.match(image, /COPY scripts\/ \.\/scripts\//);
   assert.match(image, /COPY src\/config\/airports\.ts/);
   assert.match(image, /USER node/);
+});
+
+test('all keyless schedules execute with fixtures in producer order; dry-run has no environment values', async () => {
+  const controller = new AbortController(); const starts = []; let clock = 0;
+  const jobs = TV_SEED_JOBS.map(job => ({ ...job, lane: 'fixture' }));
+  await runTvSeedLoop({ env, jobs, signal: controller.signal, now: () => clock, random: () => 0,
+    logger: { log() {} }, runChild: async job => { starts.push(job.name); return { code: 0 }; },
+    wait: async ms => { clock += ms; controller.abort(); },
+  });
+  assert.deepEqual(starts, TV_SEED_JOBS.map(job => job.name));
+  for (const name of ['unrest', 'cross-source-signals', 'cii']) {
+    const job = jobs.find(j => j.name === name);
+    for (const upstream of job.after) assert.ok(starts.indexOf(upstream) < starts.indexOf(name));
+  }
+  const plan = dryRunPlan();
+  assert.equal(plan.length, jobs.length);
+  assert.ok(!plan.some(job => job.entry.endsWith('/seed-gdelt-intel.mjs')), 'one GDELT owner');
+  assert.deepEqual(plan.find(job => job.name === 'gpsjam').args, ['--output', '/tmp/gpsjam-latest.json']);
+  assert.doesNotMatch(JSON.stringify(plan), /fake-local-test-token/);
+});
+
+test('a hung new provider cannot block the existing legacy lane', async () => {
+  const controller = new AbortController(); const starts = []; let release;
+  const hung = new Promise(resolve => { release = resolve; });
+  await runTvSeedLoop({ env, jobs: [
+    { name: 'aviation', script: 'fixture', lane: 'legacy', intervalMs: 100 },
+    { name: 'cyber', script: 'fixture', lane: 'legacy', intervalMs: 100 },
+    { name: 'new-provider', script: 'fixture', lane: 'feeds', intervalMs: 100 },
+  ], signal: controller.signal, logger: { log() {} },
+    runChild: async job => {
+      starts.push(job.name);
+      if (job.name === 'new-provider') return hung;
+      if (job.name === 'cyber') { controller.abort(); release({ code: null, aborted: true }); }
+      return { code: 0 };
+    }, wait: async () => assert.fail('must finish without awaiting the hung provider'),
+  });
+  assert.ok(starts.includes('new-provider'));
+  assert.ok(starts.includes('cyber'));
+});
+
+test('new jobs use bounded positive jitter and failure backoff while credentials remain scoped', async () => {
+  const controller = new AbortController(); let clock = 0; const starts = [];
+  await runTvSeedLoop({ env, jobs: [{ name: 'fixture', intervalMs: 100, jitter: 0.1 }], signal: controller.signal,
+    now: () => clock, random: () => 0.5, logger: { log() {} },
+    runChild: async () => { starts.push(clock); return { code: starts.length === 1 ? 1 : 0 }; },
+    wait: async ms => { clock += ms; if (starts.length === 3) controller.abort(); },
+  });
+  assert.deepEqual(starts, [0, 205, 310]);
+  const parent = { ...env, WORLDMONITOR_RELAY_KEY: 'fixture-warm-secret', WM_TV_KALSHI_AUTHORIZED: '1', ACLED_ACCESS_TOKEN: 'fixture-forbidden' };
+  assert.equal(environmentForJob(parent, { name: 'cii' }).WORLDMONITOR_RELAY_KEY, 'fixture-warm-secret');
+  assert.equal(environmentForJob(parent, { name: 'military' }).WORLDMONITOR_RELAY_KEY, undefined);
+  assert.equal(environmentForJob(parent, { name: 'prediction-markets' }).WM_TV_KALSHI_AUTHORIZED, '1');
+  assert.equal(environmentForJob(parent, { name: 'unrest' }).ACLED_ACCESS_TOKEN, undefined);
 });

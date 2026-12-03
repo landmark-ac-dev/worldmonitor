@@ -1,3 +1,4 @@
+import { fetchSeededRpc } from '@/services/seeded-rpc-fetch';
 import { getHydratedData } from '@/services/bootstrap';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { createCircuitBreaker } from '@/utils/circuit-breaker';
@@ -7,7 +8,7 @@ import type {
 } from '@/generated/client/worldmonitor/intelligence/v1/service_client';
 import { IntelligenceServiceClient } from '@/services/generated-rpc-clients';
 
-const client = new IntelligenceServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
+const client = new IntelligenceServiceClient(getRpcBaseUrl(), { fetch: fetchSeededRpc });
 const breaker = createCircuitBreaker<ListCrossSourceSignalsResponse>({ name: 'Cross-Source Signals', cacheTtlMs: 15 * 60 * 1000, persistCache: true });
 
 export type { ListCrossSourceSignalsResponse };

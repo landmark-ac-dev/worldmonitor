@@ -213,13 +213,21 @@ const requiredCases = [
   ['climate/v1/list-climate-anomalies', 'climate:anomalies:v2', { anomalies: [] }, 'anomalies'],
   ['infrastructure/v1/list-internet-outages', 'infra:outages:v1', { outages: [] }, 'outages'],
 ] as const;
+const optionalSeedPaths = new Set([
+  'intelligence/v1/list-cross-source-signals', 'intelligence/v1/list-security-advisories',
+  'unrest/v1/list-unrest-events', 'infrastructure/v1/list-internet-outages',
+]);
 function itRejectsRequiredSeedFailures(path: string, key: string, payload: unknown, assertRecovered: (body: unknown) => void) {
   for (const failure of ['miss', 'http-error', 'timeout', 'malformed', 'command-error', 'shape'] as const) {
     it(`${path} required seed rejects ${failure} and recovers with a healthy observation`, async () => {
       mode = failure === 'shape' ? 'hit' : failure;
       if (failure === 'shape') cache.set(key, {});
       const failed = await request(path);
-      assert.equal(failed.status, 503);
+      assert.equal(failed.status, optionalSeedPaths.has(path) ? 200 : 503);
+      if (optionalSeedPaths.has(path)) {
+        assert.equal(failed.headers.get('X-Data-Status'), 'unavailable');
+        assert.ok((failed.headers.get('Access-Control-Expose-Headers') ?? '').includes('X-Data-Status'));
+      }
       assert.equal(failed.headers.get('Cache-Control'), 'no-store');
       assert.equal(failed.headers.get('CDN-Cache-Control'), null);
       assert.equal(failed.headers.get('Vercel-CDN-Cache-Control'), null);
@@ -227,6 +235,7 @@ function itRejectsRequiredSeedFailures(path: string, key: string, payload: unkno
       cache.set(key, payload);
       const recovered = await request(path);
       assert.equal(recovered.status, 200);
+      assert.equal(recovered.headers.get('X-Data-Status'), null);
       assert.notEqual(recovered.headers.get('Cache-Control'), 'no-store');
       assertRecovered(await recovered.json());
     });
@@ -392,7 +401,8 @@ for (const [path] of requiredCases) {
   it(`${path} required seed rejects missing Redis credentials`, async () => {
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
     const response = await request(path);
-    assert.equal(response.status, 503);
+    assert.equal(response.status, optionalSeedPaths.has(path) ? 200 : 503);
+    if (optionalSeedPaths.has(path)) assert.equal(response.headers.get('X-Data-Status'), 'unavailable');
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
   });
 }

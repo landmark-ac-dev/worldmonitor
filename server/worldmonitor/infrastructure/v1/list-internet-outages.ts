@@ -11,7 +11,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/infrastructure/v1/service_server';
 
 import { getCachedJson } from '../../../_shared/redis';
-import { readRequiredSeed } from '../../../_shared/required-seed';
+import { readOptionalSeed } from '../../../_shared/optional-seed';
 
 const SEED_CACHE_KEY = 'infra:outages:v1';
 // Retention keeps the payload alive when a Radar refresh fails but never
@@ -34,16 +34,25 @@ function filterOutages(outages: InternetOutage[], req: ListInternetOutagesReques
 }
 
 export async function listInternetOutages(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListInternetOutagesRequest,
 ): Promise<ListInternetOutagesResponse> {
   const [seedData, seedMeta] = await Promise.all([
-    readRequiredSeed(SEED_CACHE_KEY, value => {
-      const data = value as ListInternetOutagesResponse | null;
-      return data && Array.isArray(data.outages) ? data : undefined;
+    readOptionalSeed(ctx.request, SEED_CACHE_KEY, value => {
+      const data = value as { outages?: unknown } | null;
+      if (!data || !Array.isArray(data.outages)) return undefined;
+      const outages = data.outages.filter((item): item is InternetOutage => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+        const row = item as Partial<InternetOutage>;
+        return typeof row.id === 'string' && typeof row.country === 'string'
+          && typeof row.detectedAt === 'number' && Number.isFinite(row.detectedAt);
+      });
+      if (data.outages.length > 0 && outages.length === 0) return undefined;
+      return { outages };
     }),
     getCachedJson(SEED_META_KEY, true) as Promise<{ fetchedAt?: number } | null>,
   ]);
+  if (!seedData) return { outages: [], pagination: undefined, fetchedAt: 0 };
   const fetchedAt = Number.isFinite(seedMeta?.fetchedAt) ? Number(seedMeta?.fetchedAt) : 0;
   return { outages: filterOutages(seedData.outages, req), pagination: undefined, fetchedAt };
 }

@@ -22,6 +22,7 @@ import {
   fetchKalshiMarketsBySeries,
   fetchKalshiSeries,
   fetchPolymarketEventsByTag,
+  kalshiCollectionAllowed,
 } from './_prediction-upstream.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import predictionTags from './data/prediction-tags.json' with { type: 'json' };
@@ -92,6 +93,10 @@ function kalshiCountryCandidate(market, eventTitle, seriesTicker = market.series
 }
 
 async function fetchKalshiMarkets() {
+  if (!kalshiCollectionAllowed()) {
+    console.log('  [kalshi] SKIPPED: dashboard caching rights not confirmed (WM_TV_KALSHI_AUTHORIZED)');
+    return { featured: [], countryCandidates: [], complete: true };
+  }
   const { events, complete } = await fetchKalshiEvents();
   const featured = [];
   const countryCandidates = [];
@@ -139,6 +144,7 @@ async function fetchKalshiMarkets() {
 }
 
 async function fetchKalshiCountryMarkets(targetCountryCodes) {
+  if (!kalshiCollectionAllowed()) return { countryCandidates: [], complete: true };
   if (targetCountryCodes.length === 0) return { countryCandidates: [], complete: true };
   try {
     const series = await fetchKalshiSeries({

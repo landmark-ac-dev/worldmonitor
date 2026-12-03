@@ -1,7 +1,7 @@
 # =============================================================================
 # World Monitor — Docker / Podman Compose
 # =============================================================================
-# Self-contained stack: app + Redis + AIS relay + aviation/cyber seed schedule.
+# Self-contained stack: app + Redis + relay + local staged feed scheduling.
 #
 # Quick start:
 #   cp .env.example .env        # add your API keys
@@ -36,7 +36,7 @@ services:
       # Operator keys accepted by MCP and REST through X-WorldMonitor-Key.
       WORLDMONITOR_VALID_KEYS: "${WORLDMONITOR_VALID_KEYS:-}"
       RELAY_SHARED_SECRET: "${RELAY_SHARED_SECRET:?RELAY_SHARED_SECRET required — generate with: openssl rand -hex 32}"
-      WORLDMONITOR_RELAY_KEY: "${WORLDMONITOR_RELAY_KEY:-}"
+      WORLDMONITOR_RELAY_KEY: "${WORLDMONITOR_RELAY_KEY:-${RELAY_SHARED_SECRET:-}}"
       # Desktop-key relay. A browser user who enters their own paid desktop key
       # in Settings gets Pro panels: this server forwards their Pro requests to
       # the World Monitor cloud with that key, metered on their account's
@@ -118,14 +118,18 @@ services:
     image: worldmonitor-tv-seeds:local
     container_name: worldmonitor-tv-seeds
     init: true
-    mem_limit: 512m
+    # Up to three bounded seed children (384 MB heap each) plus Node overhead.
+    mem_limit: 1536m
     environment:
       # Fixed to this Compose network; never inherit a hosted Upstash URL.
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       UPSTASH_ALLOW_INSECURE_HTTP: "true"
-    # No provider keys: FAA/RSS, Feodo and C2Intel are attempted. International
-    # aviation and keyed cyber providers retain their explicit unavailable state.
+      WORLDMONITOR_RELAY_KEY: "${WORLDMONITOR_RELAY_KEY:-${RELAY_SHARED_SECRET:-}}"
+      # Public endpoints require no key, but dashboard caching requires rights.
+      WM_TV_KALSHI_AUTHORIZED: "${WM_TV_KALSHI_AUTHORIZED:-0}"
+    # Seed children inherit an explicit per-job allowlist, never this whole env.
+    # Existing FAA/RSS, Feodo and C2Intel schedules and credentials stay unchanged.
     depends_on:
       redis-rest:
         condition: service_started

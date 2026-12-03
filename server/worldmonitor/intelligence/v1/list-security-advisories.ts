@@ -4,7 +4,7 @@ import type {
   ListSecurityAdvisoriesResponse,
 } from '../../../../src/generated/server/worldmonitor/intelligence/v1/service_server';
 
-import { readRequiredSeed } from '../../../_shared/required-seed';
+import { readOptionalSeed } from '../../../_shared/optional-seed';
 import {
   normalizeAdvisoryRegisterLevels,
   normalizeAdvisorySnapshot,
@@ -20,17 +20,18 @@ function fetchedAtMs(value: unknown): number {
 }
 
 export async function listSecurityAdvisories(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   _req: ListSecurityAdvisoriesRequest,
 ): Promise<ListSecurityAdvisoriesResponse> {
   // Invalid advisories are dropped; a malformed, thin-coverage or all-invalid
-  // snapshot is 503. Confirmed-empty `{ advisories: [], byCountry: {} }` is 200.
-  const data = await readRequiredSeed(ADVISORY_KEY, (value) => {
+  // snapshot returns an explicitly unavailable empty, never a healthy quiet feed.
+  const data = await readOptionalSeed(ctx.request, ADVISORY_KEY, (value) => {
     const snapshot = normalizeAdvisorySnapshot(value);
     return snapshot
       ? { ...snapshot, registerLevels: normalizeAdvisoryRegisterLevels(value), fetchedAt: fetchedAtMs(value) }
       : undefined;
   });
+  if (!data) return { advisories: [], byCountry: {}, registerLevels: [], fetchedAt: 0 };
   return {
     advisories: data.advisories.map(a => ({
       title: a.title,

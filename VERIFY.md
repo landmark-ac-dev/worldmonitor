@@ -1,0 +1,74 @@
+# Self-hosted feed verification
+
+This PR does not deploy, start collectors, issue keys or establish live freshness.
+Run these reads only after a separately authorized deployment and initial warmup.
+Use your configured app port and existing operator key; never paste key values in reports.
+
+```sh
+export BASE=http://127.0.0.1:3000
+# Existing operator key, if required by the route: WM_API_KEY (do not echo it).
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/intelligence/v1/list-security-advisories"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/unrest/v1/list-unrest-events"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/intelligence/v1/list-cross-source-signals"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/infrastructure/v1/list-internet-outages"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/intelligence/v1/list-gps-interference"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/wildfire/v1/list-fire-detections"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/forecast/v1/get-forecasts"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/prediction/v1/list-prediction-markets"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/conflict/v1/list-ucdp-events"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/military/v1/list-military-flights"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/intelligence/v1/search-gdelt-documents?query=military"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/maritime/v1/get-vessel-snapshot"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/intelligence/v1/list-telegram-feed"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/intelligence/v1/get-pizzint-status"
+curl -sS -i -H "X-WorldMonitor-Key: $WM_API_KEY" "$BASE/api/intelligence/v1/get-risk-scores"
+```
+
+Healthy means HTTP 200, a real positive/recent producer timestamp (`fetchedAt`,
+`evaluatedAt`, `generatedAt`, or per-item observation time), and useful records
+when the upstream has records. Check `/api/health` seed-meta age too. An honest
+fresh empty for a quiet event feed is valid; non-empty data cannot be guaranteed.
+Zero timestamps, `error=seed-unavailable`, `X-Data-Status: unavailable`, stale flags
+or missing seed-meta are not fresh-data proof even when HTTP is 200. The four
+formerly failing seeded readers now return typed empties plus that unavailable
+header and no-cache behavior; browser readers retain last-good data.
+
+Specific checks:
+
+- Advisories: non-empty advisories and at least 100 countries in `byCountry`.
+- Unrest: GDELT media signals are explicitly unverified; never call them confirmed local events.
+- GDELT: search returns documents, not `seed-unavailable`. Bulk materialization
+  owns intel and unrest inputs; the retired `seed-gdelt-intel.mjs` stays off.
+- Flights: recent positions/source `adsb.lol`; an empty provider response stays honest.
+- AIS: `connected=true`, recent vessel observations, then theater vessel counts
+  only for covered traffic. Requires explicit credentialed opt-in.
+- Telegram: enabled status and recent configured-channel posts after opt-in.
+- PizzINT: inspect per-venue observation age and `noLiveSignal`/source. The public
+  relay loop already exists. Missing upstream popularity remains missing; no
+  paid BestTime fallback or invented observation is introduced.
+- CII: local warm calls compute scores from this install's seeds. `dynamicScore`
+  is a 24-hour change, not the dynamic activity subtotal. Zero with unspecified
+  trend is expected until an eligible 18–48-hour prior reading exists.
+
+## Offline proof and scheduling
+
+`node docker/tv-seed-runner.mjs --dry-run` prints schedules without network,
+Redis, credentials or spawning seeders. Fixture suites exercise execution order,
+per-child timeouts, shutdown, jitter/backoff, lane isolation and freshness readers.
+The legacy aviation 10-minute and cyber 60-minute completion-relative schedules
+are unchanged. New schedules add positive 0–10% jitter and up to 4x backoff after
+failure; they are best effort, not real-time deadlines. First warmup can take
+several minutes when providers fail. Each lane serializes its own children;
+military/signals/CII remain independent of slower collectors.
+
+Keyless base intervals: GDELT 15m, US/Australia advisories 45m, GPSJam 6h,
+GDELT-only unrest 15m, prediction markets 30m, military 4m, cross-source 5m
+after upstream attempts, local CII warm 8m. GPS uses its daily source date;
+fresh fetch time does not make yesterday's observations current.
+
+Kalshi stays disabled (`WM_TV_KALSHI_AUTHORIZED=0`) pending rights for dashboard
+caching, including private use. Public/no-auth access alone grants no such
+rights. Polymarket still runs. Source references checked December 3, 2026:
+[Kalshi agreement](https://kalshi-public-docs.s3.amazonaws.com/Kalshi-Developer-Agreement.pdf),
+[public market data](https://docs.kalshi.com/getting_started/quick_start_market_data),
+[adsb.lol limits](https://www.adsb.lol/docs/open-data/api).

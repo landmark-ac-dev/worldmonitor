@@ -7,6 +7,7 @@ test('unrest client retains last-good on unavailable seed and accepts confirmed 
     export {fetchProtestEvents} from './src/services/unrest/index.ts';
     import {createUnrestServiceRoutes} from './src/generated/server/worldmonitor/unrest/v1/service_server.ts';
     import {listUnrestEvents} from './server/worldmonitor/unrest/v1/list-unrest-events.ts';
+    export {drainResponseHeaders} from './server/_shared/response-headers.ts';
     import {mapErrorToResponse} from './server/error-mapper.ts';
     export const routes=createUnrestServiceRoutes({listUnrestEvents},{onError:mapErrorToResponse});
   `,resolveDir:process.cwd(),loader:'ts'},bundle:true,write:false,format:'esm',platform:'node',define:{'import.meta.env':'{"DEV":false}'},logLevel:'silent',plugins:[{name:'bootstrap-fixture',setup(b){b.onLoad({filter:/src\/services\/bootstrap\.ts$/},()=>({contents:'export function getHydratedData(){return undefined}',loader:'ts'}));}}]});
@@ -20,7 +21,7 @@ test('unrest client retains last-good on unavailable seed and accepts confirmed 
   t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{
     const url=new URL(input instanceof Request?input.url:String(input),'https://app.fixture');
     if(url.origin==='https://redis.fixture'){if(failure)throw new TypeError('offline');return Response.json({result:payload===null?null:JSON.stringify(payload)});}
-    const route=harness.routes.find((r:{path:string})=>r.path===url.pathname);assert.ok(route);const response=await route.handler(new Request(url));statuses.push(response.status);return response;
+    const route=harness.routes.find((r:{path:string})=>r.path===url.pathname);assert.ok(route);const request=new Request(url);const response=await route.handler(request);for(const [key,value] of Object.entries(harness.drainResponseHeaders(request)||{}))response.headers.set(key,String(value));statuses.push(response.status);return response;
   });
   payload=null;await assert.rejects(harness.fetchProtestEvents(),/Unrest events unavailable/);payload=good;
   const initial=await harness.fetchProtestEvents();assert.equal(initial.events.length,2);
@@ -28,7 +29,7 @@ test('unrest client retains last-good on unavailable seed and accepts confirmed 
   assert.equal(media.confidence,'low');assert.equal(media.validated,false);assert.equal(media.severity,'low');assert.notEqual(media.eventType,'riot');
   assert.match(media.summary,/not verified/);
   async function refresh(expected:unknown,status:number){now+=10*60*1000+1;await harness.fetchProtestEvents();await new Promise(r=>setImmediate(r));assert.equal(statuses.at(-1),status);assert.deepEqual(await harness.fetchProtestEvents(),expected);await new Promise(r=>setImmediate(r));}
-  for(const bad of [null,{}, {events:null}, {events:[{}]}]){payload=bad;await refresh(initial,503);payload=good;await refresh(initial,200);}
-  failure=true;await refresh(initial,503);failure=false;payload={events:[]};await refresh({...initial,events:[],byCountry:new Map(),sources:{acled:0,gdelt:0}},200);
-  failure=true;await refresh({...initial,events:[],byCountry:new Map(),sources:{acled:0,gdelt:0}},503);failure=false;payload=good;await refresh(initial,200);
+  for(const bad of [null,{}, {events:null}, {events:[{}]}]){payload=bad;await refresh(initial,200);payload=good;await refresh(initial,200);}
+  failure=true;await refresh(initial,200);failure=false;payload={events:[]};await refresh({...initial,events:[],byCountry:new Map(),sources:{acled:0,gdelt:0}},200);
+  failure=true;await refresh({...initial,events:[],byCountry:new Map(),sources:{acled:0,gdelt:0}},200);failure=false;payload=good;await refresh(initial,200);
 });

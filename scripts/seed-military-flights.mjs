@@ -11,7 +11,7 @@ loadEnvFile(import.meta.url);
 
 const LIVE_KEY = 'military:flights:v1';
 const STALE_KEY = 'military:flights:stale:v1';
-const LIVE_TTL = 600;
+const LIVE_TTL = process.env.WM_TV_SELFHOSTED === '1' ? 900 : 600;
 const STALE_TTL = 86400;
 
 const THEATER_POSTURE_LIVE_KEY = 'theater-posture:sebuf:v1';

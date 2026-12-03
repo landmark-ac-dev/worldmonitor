@@ -1,3 +1,4 @@
+import { fetchSeededRpc } from '@/services/seeded-rpc-fetch';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import type { UnrestEvent, ListUnrestEventsResponse } from '@/generated/client/worldmonitor/unrest/v1/service_client';
 import type { SocialUnrestEvent, ProtestSeverity, ProtestEventType, ProtestSource } from '@/types';
@@ -7,7 +8,7 @@ import { UnrestServiceClient } from '@/services/generated-rpc-clients';
 
 // ---- Client + Circuit Breaker ----
 
-const client = new UnrestServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
+const client = new UnrestServiceClient(getRpcBaseUrl(), { fetch: fetchSeededRpc });
 const unrestBreaker = createCircuitBreaker<ListUnrestEventsResponse>({
   name: 'Unrest Events',
   cacheTtlMs: 10 * 60 * 1000,

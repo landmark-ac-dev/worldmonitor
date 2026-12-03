@@ -72,3 +72,17 @@ rights. Polymarket still runs. Source references checked December 3, 2026:
 [Kalshi agreement](https://kalshi-public-docs.s3.amazonaws.com/Kalshi-Developer-Agreement.pdf),
 [public market data](https://docs.kalshi.com/getting_started/quick_start_market_data),
 [adsb.lol limits](https://www.adsb.lol/docs/open-data/api).
+
+## Optional free-key feeds
+
+UCDP runs hourly with `UCDP_ACCESS_TOKEN`; FIRMS runs every 30m with
+`NASA_FIRMS_API_KEY`; Radar runs every 15m with a read-only
+`CLOUDFLARE_API_TOKEN` (Account / Radar / Read). Missing/blank keys produce a
+named skip before Redis/provider work. Each child receives only its source key.
+FIRMS retains its worldwide coverage validation, regional 6-second pacing and
+40-minute fetch budget in a dedicated lane. Do not interpret a partial run as a
+fresh worldwide snapshot. The four lanes are bounded by a 2-GiB container limit.
+
+Optional OpenSky credentials serve existing on-demand relay recovery only. The
+global military seeder stays adsb.lol-first and does not spend metered OpenSky
+credits even when those credentials exist. No free account/key is issued by this PR.

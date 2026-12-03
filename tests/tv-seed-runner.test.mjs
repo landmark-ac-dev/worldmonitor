@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { LOCAL_REDIS_URL, TV_SEED_JOBS, localSeedEnvironment, environmentForJob, dryRunPlan, runSeedChild, runTvSeedLoop } from '../docker/tv-seed-runner.mjs';
+import { LOCAL_REDIS_URL, TV_SEED_JOBS, localSeedEnvironment, environmentForJob, jobSkipReason, dryRunPlan, runSeedChild, runTvSeedLoop } from '../docker/tv-seed-runner.mjs';
 
 const env = { UPSTASH_REDIS_REST_URL: LOCAL_REDIS_URL, UPSTASH_REDIS_REST_TOKEN: 'fake-local-test-token' };
 
@@ -159,21 +159,39 @@ test('Compose keeps the recurrent seeds private, local and free of provider cred
 
 test('all keyless schedules execute with fixtures in producer order; dry-run has no environment values', async () => {
   const controller = new AbortController(); const starts = []; let clock = 0;
-  const jobs = TV_SEED_JOBS.map(job => ({ ...job, lane: 'fixture' }));
+  const jobs = TV_SEED_JOBS.filter(job => !job.credentials).map(job => ({ ...job, lane: 'fixture' }));
   await runTvSeedLoop({ env, jobs, signal: controller.signal, now: () => clock, random: () => 0,
     logger: { log() {} }, runChild: async job => { starts.push(job.name); return { code: 0 }; },
     wait: async ms => { clock += ms; controller.abort(); },
   });
-  assert.deepEqual(starts, TV_SEED_JOBS.map(job => job.name));
+  assert.deepEqual(starts, jobs.map(job => job.name));
   for (const name of ['unrest', 'cross-source-signals', 'cii']) {
     const job = jobs.find(j => j.name === name);
     for (const upstream of job.after) assert.ok(starts.indexOf(upstream) < starts.indexOf(name));
   }
   const plan = dryRunPlan();
-  assert.equal(plan.length, jobs.length);
+  assert.equal(plan.length, TV_SEED_JOBS.length);
   assert.ok(!plan.some(job => job.entry.endsWith('/seed-gdelt-intel.mjs')), 'one GDELT owner');
   assert.deepEqual(plan.find(job => job.name === 'gpsjam').args, ['--output', '/tmp/gpsjam-latest.json']);
   assert.doesNotMatch(JSON.stringify(plan), /fake-local-test-token/);
+});
+
+test('optional free-key schedules skip before spawning and pass only their own credentials', async () => {
+  const optional = TV_SEED_JOBS.filter(job => job.credentials);
+  const controller = new AbortController(); const logs = [];
+  await runTvSeedLoop({ env, jobs: optional.map(job => ({ ...job, lane: 'fixture' })), signal: controller.signal,
+    logger: { log: line => logs.push(line) }, runChild: async () => assert.fail('missing keys must not spawn'),
+    wait: async () => controller.abort(),
+  });
+  assert.equal(logs.filter(line => line.includes('SKIPPED')).length, optional.length);
+  const allKeys = Object.fromEntries(optional.flatMap(job => job.credentials).map(name => [name, `fixture-${name}`]));
+  for (const job of optional) {
+    assert.equal(jobSkipReason({ ...env, ...allKeys }, job), null);
+    const child = environmentForJob({ ...env, ...allKeys }, job);
+    for (const name of Object.keys(allKeys)) assert.equal(child[name], job.credentials.includes(name) ? allKeys[name] : undefined);
+  }
+  assert.equal(optional.find(job => job.name === 'fires').lane, 'fires');
+  assert.ok(optional.find(job => job.name === 'fires').timeoutMs > 40 * 60_000);
 });
 
 test('a hung new provider cannot block the existing legacy lane', async () => {

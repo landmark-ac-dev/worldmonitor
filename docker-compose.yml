@@ -97,6 +97,9 @@ services:
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       UPSTASH_ALLOW_INSECURE_HTTP: "true"
       UCDP_ACCESS_TOKEN: "${UCDP_ACCESS_TOKEN:-}"
+      # Optional on-demand recovery; never used by the global military seeder.
+      OPENSKY_CLIENT_ID: "${OPENSKY_CLIENT_ID:-}"
+      OPENSKY_CLIENT_SECRET: "${OPENSKY_CLIENT_SECRET:-}"
       # Optional: Jev shadows the classify seed and records disagreements; it decides nothing.
       TYPESAFE_API_KEY: "${TYPESAFE_API_KEY:-}"
       TYPESAFE_BASE_URL: "${TYPESAFE_BASE_URL:-}"
@@ -118,8 +121,8 @@ services:
     image: worldmonitor-tv-seeds:local
     container_name: worldmonitor-tv-seeds
     init: true
-    # Up to three bounded seed children (384 MB heap each) plus Node overhead.
-    mem_limit: 1536m
+    # Four bounded lanes (384 MB heap/child); paced FIRMS has its own lane.
+    mem_limit: 2048m
     environment:
       # Fixed to this Compose network; never inherit a hosted Upstash URL.
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
@@ -128,6 +131,10 @@ services:
       WORLDMONITOR_RELAY_KEY: "${WORLDMONITOR_RELAY_KEY:-${RELAY_SHARED_SECRET:-}}"
       # Public endpoints require no key, but dashboard caching requires rights.
       WM_TV_KALSHI_AUTHORIZED: "${WM_TV_KALSHI_AUTHORIZED:-0}"
+      UCDP_ACCESS_TOKEN: "${UCDP_ACCESS_TOKEN:-}"
+      NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-}"
+      # Least privilege: Account / Radar / Read, not a global administrator key.
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
     # Seed children inherit an explicit per-job allowlist, never this whole env.
     # Existing FAA/RSS, Feodo and C2Intel schedules and credentials stay unchanged.
     depends_on:

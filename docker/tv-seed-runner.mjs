@@ -22,6 +22,11 @@ export const TV_SEED_JOBS = Object.freeze([
   Object.freeze({ name: 'military', script: 'seed-military-flights.mjs', intervalMs: 4 * 60_000, timeoutMs: 90_000, lane: 'signals', jitter: 0.1 }),
   Object.freeze({ name: 'cross-source-signals', script: 'seed-cross-source-signals.mjs', after: ['gdelt', 'security-advisories', 'unrest', 'military'], intervalMs: 5 * 60_000, timeoutMs: 90_000, lane: 'signals', jitter: 0.1 }),
   Object.freeze({ name: 'cii', module: 'docker/tv-warm-risk-scores.mjs', after: ['cross-source-signals'], intervalMs: 8 * 60_000, timeoutMs: 75_000, lane: 'signals', jitter: 0.1 }),
+  Object.freeze({ name: 'ucdp', script: 'seed-ucdp-events.mjs', credentials: ['UCDP_ACCESS_TOKEN'], intervalMs: 60 * 60_000, timeoutMs: 5 * 60_000, lane: 'feeds', jitter: 0.1 }),
+  Object.freeze({ name: 'internet-outages', script: 'seed-internet-outages.mjs', credentials: ['CLOUDFLARE_API_TOKEN'], intervalMs: 15 * 60_000, timeoutMs: 3 * 60_000, lane: 'feeds', jitter: 0.1 }),
+  // FIRMS has 27 paced regions and an existing 40-minute bounded fetch budget.
+  // Its dedicated lane never holds aviation, cyber or the keyless collectors.
+  Object.freeze({ name: 'fires', script: 'seed-fire-detections.mjs', credentials: ['NASA_FIRMS_API_KEY'], intervalMs: 30 * 60_000, timeoutMs: 44 * 60_000, lane: 'fires', jitter: 0.1 }),
 ]);
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
@@ -53,7 +58,13 @@ export function environmentForJob(env, job) {
   // Internal warm credential goes only to its fixed local RPC, never to a provider.
   if (job.name === 'cii' && env.WORLDMONITOR_RELAY_KEY?.trim()) safe.WORLDMONITOR_RELAY_KEY = env.WORLDMONITOR_RELAY_KEY;
   if (job.name === 'prediction-markets' && env.WM_TV_KALSHI_AUTHORIZED === '1') safe.WM_TV_KALSHI_AUTHORIZED = '1';
+  for (const name of job.credentials ?? []) if (env[name]?.trim()) safe[name] = env[name];
   return safe;
+}
+
+export function jobSkipReason(env, job) {
+  const missing = (job.credentials ?? []).filter(name => !env[name]?.trim());
+  return missing.length ? `configure ${missing.join(', ')}` : null;
 }
 
 /** Resolve only after child close, including after timeout: jobs cannot overlap. */
@@ -123,8 +134,9 @@ export async function runTvSeedLoop({
       if (signal.aborted) break;
       if (now() < nextRun.get(job.name)) continue;
       if (job.after?.some(name => !attempted.has(name))) continue;
-      logger.log(`[tv-seeds] starting ${job.name}`);
-      const result = await runChild(job, { env: environmentForJob(env, job), signal });
+      const skip = jobSkipReason(env, job);
+      logger.log(`[tv-seeds] ${skip ? 'SKIPPED' : 'starting'} ${job.name}${skip ? `: ${skip}` : ''}`);
+      const result = skip ? { code: 0 } : await runChild(job, { env: environmentForJob(env, job), signal });
       // Schedule from completion. Failed jobs wait too: no catch-up storm or
       // tight restart loop when an upstream provider or local Redis is down.
       attempted.add(job.name);
@@ -150,7 +162,7 @@ export async function runTvSeedLoop({
 export function dryRunPlan() {
   return TV_SEED_JOBS.map(job => ({ name: job.name, entry: job.module ?? `scripts/${job.script}`,
     args: job.args ?? [], intervalMs: job.intervalMs, timeoutMs: job.timeoutMs,
-    lane: job.lane, jitter: job.jitter ?? 0, after: job.after ?? [] }));
+    lane: job.lane, jitter: job.jitter ?? 0, after: job.after ?? [], requires: job.credentials ?? [] }));
 }
 
 async function main() {

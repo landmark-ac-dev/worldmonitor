@@ -5,6 +5,8 @@
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { loadEnvFile, runSeed, CHROME_UA, withRetry, parseRetryAfterMs, getResponseHeader, isRetryableHttpStatus, getDeployRevision } from './_seed-utils.mjs';
+import tvCredentialGates from './lib/tv-credential-gates.cjs';
+const { isTvSelfHosted, resolveTvSourceGate, tvSourceSkipMessage } = tvCredentialGates;
 import { compactForecastDashboardPayload } from './_forecast-dashboard.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { buildProbabilityTrail, PROBABILITY_TRAIL_KEY, PROBABILITY_TRAIL_META_KEY, PROBABILITY_TRAIL_TTL_SECONDS, PROBABILITY_TRAIL_ACTIVATION_KEY } from './_forecast-probability-trail.mjs';
@@ -15330,6 +15332,9 @@ function parseGlobalForecastProviderOrder(raw) {
 }
 
 function getForecastLlmCallOptions(stage = 'default') {
+  // Local TV uses only zero-price routes, including stages that the hosted
+  // product deliberately pins to paid models. Hosted defaults stay unchanged.
+  if (isTvSelfHosted()) return { providerOrder: ['openrouter-free', 'openrouter-free-backup'] };
   const defaultProviderOrder = FORECAST_LLM_PROVIDERS.map(provider => provider.name);
   const effectiveGlobalProviderOrder = parseGlobalForecastProviderOrder(process.env.FORECAST_LLM_PROVIDER_ORDER);
   const combinedProviderOrder = parseForecastProviderOrder(process.env.FORECAST_LLM_COMBINED_PROVIDER_ORDER);
@@ -15392,6 +15397,21 @@ function getForecastLlmCallOptions(stage = 'default') {
 }
 
 function resolveForecastLlmProviders(options = {}) {
+  if (isTvSelfHosted()) {
+    const gate = resolveTvSourceGate('forecasts');
+    if (!gate.enabled) return [];
+    if (gate.provider === 'generic-local') return [buildForecastGenericLlmProvider()];
+    // Never use caller stage/global model overrides in this mode. Delisting or
+    // rate limits fail closed instead of falling back to any paid model.
+    // Official contract: /docs/guides/routing/model-variants/free and
+    // /docs/guides/routing/provider-selection (checked December 3, 2026).
+    return FORECAST_LLM_PROVIDERS.filter(provider => provider.name !== 'openrouter' && provider.model.endsWith(':free'))
+      .map(provider => ({ ...provider, maxRetries: 0, extraBody: {
+        ...provider.extraBody,
+        provider: { ...OPENROUTER_PROVIDER_ROUTING, allow_fallbacks: false,
+          max_price: { prompt: 0, completion: 0, request: 0, image: 0 } },
+      } }));
+  }
   const requestedOrder = Array.isArray(options.providerOrder) && options.providerOrder.length > 0
     ? options.providerOrder
     : FORECAST_LLM_PROVIDERS.map(provider => provider.name);
@@ -15891,6 +15911,7 @@ async function callForecastLLM(systemPrompt, userPrompt, options = {}) {
           try {
             const response = await forecastFetch(provider.apiUrl, {
               method: 'POST',
+              ...(isTvSelfHosted() ? { redirect: 'error' } : {}),
               headers: {
                 Authorization: `Bearer ${apiKey}`,
                 'Content-Type': 'application/json',
@@ -18398,7 +18419,13 @@ async function runForecastAfterPublish(data, meta, triggerContext) {
   }
 }
 
-if (_isDirectRun) {
+const directTvForecastGate = resolveTvSourceGate('forecasts');
+if (_isDirectRun && directTvForecastGate.local && !directTvForecastGate.enabled) {
+  // Admission precedes readForecastRefreshRequest/runSeed: no Redis, provider,
+  // warm-ping or telemetry request, and no fabricated fresh cache metadata.
+  console.log(tvSourceSkipMessage('forecasts', directTvForecastGate));
+}
+if (_isDirectRun && (!directTvForecastGate.local || directTvForecastGate.enabled)) {
   const refreshRequest = await readForecastRefreshRequest();
   const triggerContext = buildForecastTriggerContext(refreshRequest);
   console.log(`  [Trigger] source=${triggerContext.triggerSource}${triggerContext.triggerRequest?.requester ? ` requester=${triggerContext.triggerRequest.requester}` : ''}`);

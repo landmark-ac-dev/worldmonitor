@@ -3,6 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { loadEnvFile } from './_seed-utils.mjs';
+import { skipUnconfiguredTvSource } from './_tv-selfhosted-source-config.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { compactUcdpDashboardPayload, UCDP_BOOTSTRAP_KEY, UCDP_BOOTSTRAP_META_KEY } from './_ucdp-dashboard.mjs';
 // GED Candidate discovery/fetch/merge is shared with scripts/ais-relay.cjs so the
@@ -171,6 +172,8 @@ function getMaxDateMs(events) {
 
 async function main() {
   loadEnvFile(import.meta.url);
+
+  if (skipUnconfiguredTvSource('seed-ucdp-events', ['UCDP_ACCESS_TOKEN', 'UC_DP_KEY'])) return;
 
   const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
   const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;

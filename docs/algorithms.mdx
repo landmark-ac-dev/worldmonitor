@@ -300,7 +300,7 @@ The dashboard uses a family pattern producer for news and a separate OREF siren 
 
 | Origin               | Trigger                                                        | Example                                      |
 | -------------------- | -------------------------------------------------------------- | -------------------------------------------- |
-| **Family pattern**  | At least two distinct disruptions across two domains, supported by Confirmed or Credible reports within six hours | Flight disruption and banking outage |
+| **Family pattern**   | At least two distinct disruptions in different domains, supported by Confirmed or Credible reports within six hours | Flight disruption and banking outage |
 | **RSS alert**        | Legacy producer: news item with `isAlert: true` and threat level critical/high | A qualifying RSS headline from a legacy caller |
 | **OREF siren**       | Israel Home Front Command issues incoming rocket/missile alert | Rocket barrage detected in northern Israel   |
 
@@ -309,7 +309,7 @@ Keyword spikes, hotspot escalations, and military surges remain inputs to correl
 **Anti-noise safeguards**:
 
 - **Shared per-event dedup** — each producer creates a stable event key; repeated alerts for the same event are suppressed for 30 minutes
-- **Family evidence gate** — the five domains are aviation, banking/finance, telecom, cyber, and power. A single headline never triggers a pattern. Confirmed requires a registered official source name paired with its approved URL; Credible requires the same headline from at least two of AP, Reuters, The Washington Post, The New York Times, and BBC. The current narrow headline matcher excludes ambiguous, historical, hypothetical, denied, or resolved disruptions; different wording can remain unconfirmed even when the underlying event is real
+- **Family evidence gate** — the applicable domains are aviation, banking/finance, telecom, cyber, and power. A single headline never triggers a pattern. Confirmed requires a registered official source name paired with its approved URL; Credible requires the same headline from at least two of AP, Reuters, The Washington Post, The New York Times, and BBC. The current narrow headline matcher excludes ambiguous, historical, hypothetical, denied, or resolved disruptions; different wording can remain unconfirmed even when the underlying event is real
 - **Family freshness and settings** — only reports with known timestamps in the past six hours qualify. The producer waits for a complete fresh news snapshot, respects the enabled setting and startup/global cooldowns, and stays silent under `critical-only`
 - **Family repetition and delivery** — each domain combination alerts at most once per browser session. The notice links evidence for each represented domain, uses no sound, and stays in the browser; it is not sent to the external notification relay. Reports occurring in the same window do not establish a shared cause
 - **RSS global cooldown** — before an RSS alert fires, the latest dispatched alert starts a 60-second cooldown; a critical RSS item may override only a cooldown started by a high-severity alert

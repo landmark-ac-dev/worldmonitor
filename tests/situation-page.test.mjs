@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildChokepointHubRows, buildCorpus, loadCorpusData } from '../scripts/build-crawlable-corpus.mjs';
+import { buildChokepointHubRows, buildCorpus, loadCorpusData } from './helpers/historical-corpus.mjs';
 import { CRISIS_REGIONS, crisisFigure, renderSituationPage } from '../scripts/build-situation-page.mjs';
 import { headlinesRecord, situationMarkers, situationSections } from '../scripts/situation-page/sections.mjs';
 import { CHOKEPOINT_REGISTRY } from '../src/config/chokepoint-registry.ts';

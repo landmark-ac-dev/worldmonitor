@@ -11,7 +11,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/unrest/v1/service_server';
 
 import { sortBySeverityAndRecency } from './_shared';
-import { readRequiredSeed } from '../../../_shared/required-seed';
+import { readOptionalSeed } from '../../../_shared/optional-seed';
 import { resolveCountryCode } from '../../../../shared/country-code-resolve';
 
 const SEED_CACHE_KEY = 'unrest:events:v1';
@@ -88,10 +88,11 @@ function filterSeedEvents(
 }
 
 export async function listUnrestEvents(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListUnrestEventsRequest,
 ): Promise<ListUnrestEventsResponse> {
-  const seedData = await readRequiredSeed(SEED_CACHE_KEY, decodeUnrestSeed);
+  const seedData = await readOptionalSeed(ctx.request, SEED_CACHE_KEY, decodeUnrestSeed);
+  if (!seedData) return { events: [], clusters: [], pagination: undefined };
   const filtered = filterSeedEvents(seedData.events, req);
   const sorted = sortBySeverityAndRecency(filtered);
   return { events: sorted, clusters: [], pagination: undefined };

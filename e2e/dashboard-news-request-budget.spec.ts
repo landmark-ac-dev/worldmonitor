@@ -1131,7 +1131,10 @@ test.describe('dashboard container scroll hydration (#5876)', () => {
       'live-news', 'intel', 'gdelt-intel', 'live-webcams', 'insights',
       'threat-timeline', 'strategic-posture', 'stablecoins', 'forecast',
     ];
-    const order = [...first, ...SCROLL_HYDRATION_PANEL_ORDER.filter((key) => !first.includes(key))];
+    // Guarantee this case's target is inside the eager mount budget. The
+    // fixture moves its real mounted panel below the viewport before fan-out;
+    // it must not depend on an offscreen deferred shell mounting by accident.
+    const order = ['stablecoins', ...first.filter((key) => key !== 'stablecoins'), ...SCROLL_HYDRATION_PANEL_ORDER.filter((key) => !first.includes(key))];
     await seedScrollableDashboard(page, order);
     const stablecoinRequests = await installStablecoinContract(page);
     let release!: () => void;
@@ -1151,7 +1154,7 @@ test.describe('dashboard container scroll hydration (#5876)', () => {
       await page.waitForSelector('[data-panel="stablecoins"]');
       // Keep this fixture to already-mounted panels: a deferred neighbor's
       // mount callback would independently prime data and mask the lost scroll.
-      await page.addStyleTag({ content: '[data-deferred-panel="true"] { display: none !important; }' });
+      await page.addStyleTag({ content: '[data-deferred-panel="true"] { display: none !important; } [data-panel="stablecoins"] { order: 999 !important; }' });
       // Hiding a shell does not cancel its in-flight import. Let active mount
       // attempts settle before the initial viewport scan runs.
       await page.waitForFunction(() => {

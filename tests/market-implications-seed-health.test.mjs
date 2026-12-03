@@ -521,7 +521,7 @@ test('market_implications runs before the best-effort R2 trace export (#4978 tai
   const startIndex = seederSource.indexOf('async function runForecastAfterPublish(');
   assert.notEqual(startIndex, -1, 'missing source marker: runForecastAfterPublish');
   assert.ok(seederSource.includes('afterPublish: (data, meta) => runForecastAfterPublish(data, meta, triggerContext)'), 'runSeed must publish through runForecastAfterPublish');
-  const endIndex = seederSource.indexOf('\nif (_isDirectRun)', startIndex);
+  const endIndex = seederSource.indexOf('\nif (_isDirectRun', startIndex);
   assert.notEqual(endIndex, -1, 'missing source marker: direct-run block');
   const afterPublish = seederSource.slice(startIndex, endIndex);
   const miIndex = afterPublish.indexOf('await buildAndSeedMarketImplications(');

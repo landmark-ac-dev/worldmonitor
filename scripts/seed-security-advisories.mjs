@@ -225,8 +225,8 @@ export async function readBoundedFeedText(response, maxBytes = MAX_ADVISORY_FEED
 
 // `doFetch` is injectable so a test can drive this whole path — including the
 // no-truncation guarantee below — without network access.
-export async function fetchFeed(feed, doFetch = fetch) {
-  const proxyUrl = rssProxyUrl(feed.url);
+export async function fetchFeed(feed, doFetch = fetch, { direct = false } = {}) {
+  const proxyUrl = direct ? feed.url : rssProxyUrl(feed.url);
   if (!proxyUrl) return [];
 
   try {
@@ -598,10 +598,14 @@ export async function advisoryAfterPublish(data) {
   };
 }
 
-export async function fetchAll({ feeds = ADVISORY_FEEDS, doFetch = fetch, fetchDeadlineAtMs } = {}) {
+export function advisorySources(env = process.env) {
+  return env.WM_TV_SELFHOSTED === '1' ? ADVISORY_FEEDS.filter(feed => ['us', 'au'].includes(feed.levelParser)) : ADVISORY_FEEDS;
+}
+
+export async function fetchAll({ feeds = advisorySources(), doFetch = fetch, fetchDeadlineAtMs, direct = process.env.WM_TV_SELFHOSTED === '1' } = {}) {
   const ukDeadline = Math.min(Date.now() + UK_BUDGET_MS, (fetchDeadlineAtMs ?? Infinity) - UK_DEADLINE_MARGIN_MS);
   const ukRegister = feeds.some((feed) => feed.register === 'uk') ? fetchUkRegister(doFetch, ukDeadline) : Promise.resolve([]);
-  const results = await Promise.allSettled(feeds.map((feed) => fetchFeed(feed, doFetch)));
+  const results = await Promise.allSettled(feeds.map((feed) => fetchFeed(feed, doFetch, { direct })));
   const ukRows = await ukRegister;
   const all = [];
   const itemsByFeed = [];

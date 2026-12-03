@@ -11,8 +11,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { comparisonDiscoveryEntries } from '../scripts/build-comparison-pages.mjs';
-import { COMPARISONS_HEADING, buildLlmsFullText, redactInternalApiOrigins, withComparisonsSection, withCorpusNavigation, withResilienceCoverage } from '../scripts/build-llms-full.mjs';
-import { RESILIENCE_COVERAGE_PATTERN, buildCorpus, resilienceCoverageOf, resilienceCoveragePhrase, resolveLatestLivePulseSnapshotPath } from '../scripts/build-crawlable-corpus.mjs';
+import { COMPARISONS_HEADING, buildLlmsFullText, redactInternalApiOrigins, withComparisonsSection, withCorpusNavigation, withResilienceCoverage } from './helpers/historical-corpus.mjs';
+import { RESILIENCE_COVERAGE_PATTERN, buildCorpus, resilienceCoverageOf, resilienceCoveragePhrase, historicalPulsePath } from './helpers/historical-corpus.mjs';
 import { parseSitemapDocument } from '../scripts/verify-sitemaps.mjs';
 import { accuracyStateAudit, classifyAccuracyState } from '../scripts/build-accuracy-page.mjs';
 import { RANKABLE_UNIVERSE_SIZE } from '../scripts/shared/rankable-universe.mjs';
@@ -88,7 +88,7 @@ describe('GEO residue #7463', () => {
 
   it('llms-full inlines the generated forecast-accuracy record, not only an index link', () => {
     const generated = buildLlmsFullText({ rootDir: repoRoot });
-    const snapshot = readJson(resolveLatestLivePulseSnapshotPath(repoRoot));
+    const snapshot = readJson(historicalPulsePath(repoRoot));
     const skill = snapshot.forecastScorecard?.scorecard?.skill;
     const section = generated.split(/^## Forecast accuracy$/m)[1]?.split(/^## /m)[0] ?? '';
     assert.match(generated, /^## Forecast accuracy$/m);
@@ -260,7 +260,7 @@ describe('GEO residue #7463', () => {
     // The hero and home.md were pinned to 2026-09-08 to match #software
     // dateModified. Once dateModified followed the pulse (#7654) the pin left
     // the visible date trailing lastmod, so all three now read one freeze.
-    const snapshot = readJson(resolveLatestLivePulseSnapshotPath(repoRoot));
+    const snapshot = readJson(historicalPulsePath(repoRoot));
     const hero = read('pro-test/src/welcome/Hero.tsx');
     const en = readJson('pro-test/src/locales/en.json');
 
@@ -273,7 +273,7 @@ describe('GEO residue #7463', () => {
     // The strip reads docs/snapshots/crawlable-live-pulse-*.json, so the host
     // page's crawler-facing dates come from the same freeze — refreshed by
     // `npm run teasers:welcome`, never hand-maintained.
-    const snapshot = readJson(resolveLatestLivePulseSnapshotPath(repoRoot));
+    const snapshot = readJson(historicalPulsePath(repoRoot));
     const welcome = read('pro-test/welcome.html');
     assert.match(welcome, new RegExp(`<meta name="lastmod" content="${snapshot.capturedAt}"`));
     assert.match(welcome, new RegExp(`"dateModified": "${snapshot.capturedAt}"`));

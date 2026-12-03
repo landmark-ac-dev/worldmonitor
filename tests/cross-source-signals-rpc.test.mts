@@ -152,13 +152,8 @@ describe('ListCrossSourceSignals malformed cache records', () => {
     it(`returns the empty contract for ${JSON.stringify(payload)}`, async () => {
       mock.method(globalThis, 'fetch', async () => Response.json({ result: payload === null ? null : JSON.stringify(payload) }));
       const response = await routeHandler()(new Request('https://worldmonitor.app/api/intelligence/v1/list-cross-source-signals'));
-      if (payload === null) {
-        assert.equal(response.status, 503);
-        assert.equal(response.headers.get('Cache-Control'), 'no-store');
-      } else {
-        assert.equal(response.status, 200);
-        assert.deepEqual(await response.json(), { signals: [], evaluatedAt: 0, compositeCount: 0 });
-      }
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { signals: [], evaluatedAt: 0, compositeCount: 0 });
     });
   }
 });

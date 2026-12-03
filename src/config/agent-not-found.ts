@@ -187,6 +187,7 @@ export const AGENT_NOT_FOUND_PASSTHROUGH_PREFIXES = [
   '/tos',
   '/tools',
   '/trust',
+  '/tv',
   '/use-cases',
   '/verify',
   '/welcome',

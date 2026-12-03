@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 
-import { buildCorpus, loadCorpusData } from '../scripts/build-crawlable-corpus.mjs';
+import { buildCorpus, loadCorpusData } from './helpers/historical-corpus.mjs';
 import {
   COUNTRY_PRO_LINK_EVENT,
   COUNTRY_PRO_LINK_HREF,

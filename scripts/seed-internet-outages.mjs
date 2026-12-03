@@ -9,6 +9,7 @@ import {
   resolveSeedMetaTtl,
 } from './_seed-utils.mjs';
 import { COUNTRY_COORDS, mapTrafficAnomaly, toEpochMs } from './lib/radar-country-coords.mjs';
+import { skipUnconfiguredTvSource } from './_tv-selfhosted-source-config.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -399,36 +400,42 @@ export function declareRecords(data) {
   return Array.isArray(data?.outages) ? data.outages.length : 0;
 }
 
-runSeed('infra', 'outages', CANONICAL_KEY, fetchAll, {
-  validateFn: validate,
-  ttlSeconds: CACHE_TTL,
-  sourceVersion: 'cloudflare-radar-28d',
+async function main() {
+  if (skipUnconfiguredTvSource('seed-internet-outages', ['CLOUDFLARE_API_TOKEN'])) return;
 
-  declareRecords,
-  // The companion keys are written by publishCompanion(), outside runSeed's own
-  // extra-key phase, so runSeed does not know to retain them when the
-  // annotations leg fails, times out or is SIGTERMed. Each is declared at its
-  // OWN TTL — the canonical 3h would extend the anomalies key's 2h
-  // contract, and each meta key resolves through the same `resolveSeedMetaTtl`
-  // that wrote it, so an EXPIRE can never shorten one. Meta is listed so a
-  // retained payload can never outlive the clock that reports on it (see
-  // runCompanion's retention note).
-  preserveKeyTtls: [
-    ...COMPANIONS.map((companion) => ({ key: companion.key, ttlSeconds: companion.ttlSeconds })),
-    ...COMPANIONS.map((companion) => ({ key: companionMetaKey(companion), ttlSeconds: resolveSeedMetaTtl(undefined, companion.ttlSeconds) })),
-  ],
-  // CF Radar curated outage annotations are sparse (~1-2/wk, clustered, with
-  // multi-day gaps). Zero mappable outages is the NORMAL state, not a fetch
-  // failure — without this, runSeed takes the contract RETRY path on every
-  // quiet cycle, never refreshing seed-meta.fetchedAt → false STALE_SEED in
-  // /api/health after maxStaleMin. zeroIsValid publishes an empty {outages:[]}
-  // envelope + fresh meta (recordCount=0) instead. Health-side: 'outages' is in
-  // ZERO_RECORD_DATA_OK_KEYS (narrow) so present+0 is OK while a MISSING key
-  // still alarms EMPTY (real publish failure).
-  zeroIsValid: true,
-  schemaVersion: 1,
-  maxStaleMin: 30,
-}).catch((err) => {
+  await runSeed('infra', 'outages', CANONICAL_KEY, fetchAll, {
+    validateFn: validate,
+    ttlSeconds: CACHE_TTL,
+    sourceVersion: 'cloudflare-radar-28d',
+
+    declareRecords,
+    // The companion keys are written by publishCompanion(), outside runSeed's own
+    // extra-key phase, so runSeed does not know to retain them when the
+    // annotations leg fails, times out or is SIGTERMed. Each is declared at its
+    // OWN TTL — the canonical 3h would extend the anomalies key's 2h
+    // contract, and each meta key resolves through the same `resolveSeedMetaTtl`
+    // that wrote it, so an EXPIRE can never shorten one. Meta is listed so a
+    // retained payload can never outlive the clock that reports on it (see
+    // runCompanion's retention note).
+    preserveKeyTtls: [
+      ...COMPANIONS.map((companion) => ({ key: companion.key, ttlSeconds: companion.ttlSeconds })),
+      ...COMPANIONS.map((companion) => ({ key: companionMetaKey(companion), ttlSeconds: resolveSeedMetaTtl(undefined, companion.ttlSeconds) })),
+    ],
+    // CF Radar curated outage annotations are sparse (~1-2/wk, clustered, with
+    // multi-day gaps). Zero mappable outages is the NORMAL state, not a fetch
+    // failure — without this, runSeed takes the contract RETRY path on every
+    // quiet cycle, never refreshing seed-meta.fetchedAt → false STALE_SEED in
+    // /api/health after maxStaleMin. zeroIsValid publishes an empty {outages:[]}
+    // envelope + fresh meta (recordCount=0) instead. Health-side: 'outages' is in
+    // ZERO_RECORD_DATA_OK_KEYS (narrow) so present+0 is OK while a MISSING key
+    // still alarms EMPTY (real publish failure).
+    zeroIsValid: true,
+    schemaVersion: 1,
+    maxStaleMin: 30,
+  });
+}
+
+main().catch((err) => {
   const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
   process.exit(1);
 });

@@ -11,7 +11,7 @@ loadEnvFile(import.meta.url);
 
 const LIVE_KEY = 'military:flights:v1';
 const STALE_KEY = 'military:flights:stale:v1';
-const LIVE_TTL = 600;
+const LIVE_TTL = process.env.WM_TV_SELFHOSTED === '1' ? 900 : 600;
 const STALE_TTL = 86400;
 
 const THEATER_POSTURE_LIVE_KEY = 'theater-posture:sebuf:v1';
@@ -2036,8 +2036,14 @@ async function main() {
     // carried this declaration in with it, leaving the consumer referencing a block-scoped const
     // -> `PUBLISH FAILED: elevated is not defined` on 100% of runs.
     const elevated = theaters.filter((t) => t.postureLevel !== 'normal').length;
-    const theaterPostureLockResult = await acquireLockSafely('theater-posture', runId, 120_000, { label: 'theater-posture' });
-    if (theaterPostureLockResult.skipped || !theaterPostureLockResult.locked) {
+    const localTheaterOwner = process.env.WM_TV_SELFHOSTED === '1';
+    const theaterPostureLockResult = localTheaterOwner ? { skipped: true, locked: false }
+      : await acquireLockSafely('theater-posture', runId, 120_000, { label: 'theater-posture' });
+    if (localTheaterOwner) {
+      // The local relay merges these cached flights with actual AIS candidates.
+      // A flights-only writer would repeatedly erase its trackedVessels counts.
+      console.log('  Theater posture: local relay owns vessel-aware publication');
+    } else if (theaterPostureLockResult.skipped || !theaterPostureLockResult.locked) {
       console.log(`  SKIPPED: theater posture publication (${theaterPostureLockResult.skipped ? 'Redis unavailable during lock acquisition' : 'another producer in progress'})`);
     } else {
       try {

@@ -8,6 +8,7 @@
 //   - Cron schedule: "*/10 * * * *" (every 10min UTC)
 
 import { getRedisCredentials, loadEnvFile, readSeedSnapshot, redisCommand, runSeed, withRetry, writeExtraKey, MAX_PAYLOAD_BYTES } from './_seed-utils.mjs';
+import { skipUnconfiguredTvSource } from './_tv-selfhosted-source-config.mjs';
 import { buildEnvelope } from './_seed-envelope-source.mjs';
 import { compactWildfireDashboardPayload, WILDFIRE_CANONICAL_DETECTION_LIMIT } from './_wildfire-dashboard.mjs';
 import {
@@ -159,6 +160,8 @@ async function markSummaryActivated() {
 }
 
 async function main() {
+  if (skipUnconfiguredTvSource('seed-fire-detections', ['NASA_FIRMS_API_KEY', 'FIRMS_API_KEY'])) return;
+
   await runSeed('wildfire', 'fires', CANONICAL_KEY, fetchMergedWildfires, {
     // A partial response cannot replace a key whose contract is worldwide.
     // runSeed preserves both canonical and bootstrap last-good keys when this

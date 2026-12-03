@@ -29,6 +29,7 @@ import {
   EMBED_KEY_PLACEHOLDER,
 } from '@/embed/embed-url';
 import { declareOverlay } from '@/utils/open-modal';
+import { APP_NAME } from '@/config/personal-deployment';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const source = readFileSync(resolve(root, 'src/app/event-handlers.ts'), 'utf8');
@@ -68,6 +69,7 @@ const Harness = new Function(
   'getAuthState',
   'getCurrentTheme',
   'SITE_VARIANT',
+  'APP_NAME',
   'declareOverlay',
   `${js}\nreturn Harness;`,
 )(
@@ -80,6 +82,7 @@ const Harness = new Function(
   () => ({ user: { role: accountRole } }),
   () => 'dark',
   'full',
+  APP_NAME,
   // The real one, so the dialog's reload contract is observable here rather
   // than stubbed away (a source-text harness must name every free identifier).
   declareOverlay,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createUnrestServiceRoutes } from '../src/generated/server/worldmonitor/unrest/v1/service_server.ts';
 import { unrestHandler } from '../server/worldmonitor/unrest/v1/handler.ts';
+import { drainResponseHeaders } from '../server/_shared/response-headers.ts';
 import { mapErrorToResponse } from '../server/error-mapper.ts';
 
 test('unrest country filtering uses country identity and retains date and sort behavior', async (t) => {
@@ -45,8 +46,9 @@ test('unrest seed decode drops malformed events instead of failing the feed', as
   t.mock.method(globalThis, 'fetch', async () => Response.json({ result: payload === undefined ? null : JSON.stringify(payload) }));
   const route = createUnrestServiceRoutes(unrestHandler, { onError: mapErrorToResponse }).find(r => r.path.endsWith('/list-unrest-events'));
   const call = async () => {
-    const response = await route.handler(new Request(`https://app.fixture${route.path}`));
-    return { status: response.status, body: response.status === 200 ? await response.json() : null };
+    const request = new Request(`https://app.fixture${route.path}`);
+    const response = await route.handler(request);
+    return { status: response.status, body: response.status === 200 ? await response.json() : null, headers: drainResponseHeaders(request) };
   };
 
   // The seeder serializes an unparseable ACLED event_date as occurredAt: null (NaN -> JSON null).
@@ -60,6 +62,9 @@ test('unrest seed decode drops malformed events instead of failing the feed', as
 
   for (const bad of [undefined, {}, { events: null }, { events: [{}] }, { events: [event('x', { occurredAt: null })] }]) {
     payload = bad;
-    assert.equal((await call()).status, 503, JSON.stringify(bad));
+    const unavailable = await call();
+    assert.equal(unavailable.status, 200, JSON.stringify(bad));
+    assert.deepEqual(unavailable.body.events, []);
+    assert.equal(unavailable.headers['X-Data-Status'], 'unavailable');
   }
 });

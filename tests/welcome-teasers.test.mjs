@@ -25,7 +25,7 @@ import {
   renderProHtml,
   renderWelcomeHtml,
   renderWelcomeTeasers,
-} from '../scripts/build-welcome-teasers.mjs';
+} from './helpers/historical-corpus.mjs';
 import {
   QUOTE_LABELS as FROZEN_QUOTE_LABELS,
   QUOTE_SYMBOLS as FROZEN_QUOTE_SYMBOLS,
@@ -38,7 +38,7 @@ import {
   formatLocalizedDate,
   getFallbackTeasers,
 } from '../pro-test/src/services/teasers.ts';
-import { resolveLatestLivePulseSnapshotPath } from '../scripts/build-crawlable-corpus.mjs';
+import { historicalPulsePath } from './helpers/historical-corpus.mjs';
 import { CHOKEPOINT_REGISTRY } from '../src/config/chokepoint-registry.ts';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,7 +57,7 @@ function assertCapturedHeadline(headline, capturedHeadlines) {
   );
 }
 
-const snapshot = JSON.parse(read(resolveLatestLivePulseSnapshotPath(repoRoot)));
+const snapshot = JSON.parse(read(historicalPulsePath(repoRoot)));
 const committed = JSON.parse(read(TEASERS_OUTPUT_PATH));
 
 describe('welcome teaser strip is derived from the committed pulse snapshot', () => {
@@ -212,7 +212,7 @@ describe('welcome teaser strip is derived from the committed pulse snapshot', ()
     // showing right now?".
     const expected = buildWelcomeTeasers(
       snapshot,
-      resolveLatestLivePulseSnapshotPath(repoRoot),
+      historicalPulsePath(repoRoot),
     ).quotes;
     assert.deepEqual(
       committed.quotes,

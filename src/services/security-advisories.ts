@@ -1,3 +1,4 @@
+import { fetchSeededRpc } from '@/services/seeded-rpc-fetch';
 import { createLazyClient, getRpcBaseUrl } from '@/services/rpc-client';
 import { normalizeAdvisorySnapshot, type AdvisorySnapshotRecord } from '../../shared/intelligence-snapshots.js';
 import { getHydratedData } from '@/services/bootstrap';
@@ -20,7 +21,7 @@ export interface SecurityAdvisoriesFetchResult {
   cachedAt?: string;
 }
 
-const getClient = createLazyClient(() => new IntelligenceServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) }));
+const getClient = createLazyClient(() => new IntelligenceServiceClient(getRpcBaseUrl(), { fetch: fetchSeededRpc }));
 
 function normalizeAdvisories(raw: { advisories: AdvisorySnapshotRecord[] }): SecurityAdvisory[] {
   return raw.advisories.map(a => ({

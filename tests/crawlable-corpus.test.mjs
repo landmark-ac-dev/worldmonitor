@@ -80,12 +80,13 @@ import {
   renderCountryPage,
   resolveChokepointObservation,
   resolveLatestLivePulseSnapshotPath,
+  historicalPulsePath,
   resolveLatestResilienceSnapshotPath,
   SOURCE_CATALOG_LASTMOD_PATHS,
   sourcePageLastmod,
   TOOLS_PAGE_CONTENT_VERSION,
   withSchemaContext,
-} from '../scripts/build-crawlable-corpus.mjs';
+} from './helpers/historical-corpus.mjs';
 import {
   chokepointCoverageMetrics,
   chokepointEvidenceNarrative,
@@ -104,7 +105,7 @@ import {
   COMPARISON_PAGES,
 } from '../scripts/build-comparison-pages.mjs';
 import { buildSitemapEntries } from '../scripts/build-sitemap.mjs';
-import { buildLlmsFullText } from '../scripts/build-llms-full.mjs';
+import { buildLlmsFullText } from './helpers/historical-corpus.mjs';
 import { htmlToMarkdown } from '../api/_md-url-twin.ts';
 import {
   auditCorpusFamily,
@@ -1093,7 +1094,7 @@ function generatedPageRoutes(outDir) {
   const visit = (relative) => {
     for (const entry of readdirSync(join(outDir, relative), { withFileTypes: true })) {
       if (entry.isDirectory()) visit(join(relative, entry.name));
-      else if (entry.name === 'index.html') routes.push(`/${relative === '.' ? '' : `${relative}/`}`);
+      else if (entry.name === 'index.html') routes.push(`/${relative === '.' ? '' : `${relative.replaceAll('\\', '/')}/`}`);
     }
   };
   visit('.');
@@ -1852,7 +1853,7 @@ describe('crawlable corpus generator', () => {
       }
       assert.equal(
         resolveLatestLivePulseSnapshotPath(fixtureRoot),
-        join('docs', 'snapshots', `crawlable-live-pulse-${today}.json`),
+        `docs/snapshots/crawlable-live-pulse-${today}.json`,
         'the resolver must pick the highest-dated snapshot, not the first or last written',
       );
     } finally {
@@ -5982,12 +5983,12 @@ describe('live-pulse snapshot injection (#7533)', () => {
     return dir;
   };
 
-  it('resolves the newest committed pulse by default and honours an injected snapshot', async () => {
+  it('reads the newest committed historical pulse and honours an explicit fixture', async () => {
     const live = await loadCorpusData({ rootDir: repoRoot });
     assert.match(
       live.sources.livePulseSnapshot,
       /^docs\/snapshots\/crawlable-live-pulse-\d{4}-\d{2}-\d{2}\.json$/,
-      'the default must stay the newest committed snapshot',
+      'the historical test input must stay the newest committed snapshot',
     );
     assert.ok(live.sources.livePulseSnapshot.includes(live.livePulse.capturedAt));
 
@@ -6088,7 +6089,7 @@ describe('live-pulse snapshot injection (#7533)', () => {
       // stay in lockstep with the live snapshot schema, or the injection path
       // would keep testing a structure production no longer produces.
       const fixture = JSON.parse(readFileSync(join(repoRoot, FIXTURE_RELATIVE_PATH), 'utf8'));
-      const live = JSON.parse(readFileSync(join(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)), 'utf8'));
+      const live = JSON.parse(readFileSync(join(repoRoot, historicalPulsePath(repoRoot)), 'utf8'));
       assertPulseFixtureShape(fixture, live);
 
       const manifest = await buildCorpus({
@@ -6842,7 +6843,7 @@ describe('country recent developments', () => {
     // The freeze already applies these rules, so the committed rows pass them
     // with or without the loader. Break two briefs in a copy of the committed
     // snapshot, or this test stays green when the loader stops applying them.
-    const committedPath = resolveLatestLivePulseSnapshotPath(repoRoot);
+    const committedPath = historicalPulsePath(repoRoot);
     const snapshot = JSON.parse(read(repoRoot, committedPath));
     const [markdownCode, thinCode] = Object.entries(snapshot.countries)
       .filter(([, row]) => row.developments?.brief?.sources?.length >= 2)
@@ -7613,7 +7614,7 @@ describe('GEO residue #7616 (U2b changelog lastmod)', () => {
 describe('GEO residue #7616 (U5 sources DataCatalog)', () => {
   const renderSources = async () => {
     const { renderSourcesIndex } = await import('../scripts/crawlable-sources-page.mjs');
-    const { dataCatalogLd } = await import('../scripts/build-crawlable-corpus.mjs');
+    const { dataCatalogLd } = await import('./helpers/historical-corpus.mjs');
     const escapeHtml = (value) => String(value)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const absoluteUrl = (base, path) => `${String(base).replace(/\/+$/, '')}${path}`;
@@ -7702,7 +7703,7 @@ describe('GEO residue #7869 (sources ItemList)', () => {
 
   const renderCatalog = async (sourceCatalog) => {
     const { renderSourcesIndex } = await import('../scripts/crawlable-sources-page.mjs');
-    const { dataCatalogLd } = await import('../scripts/build-crawlable-corpus.mjs');
+    const { dataCatalogLd } = await import('./helpers/historical-corpus.mjs');
     const escapeHtml = (value) => String(value)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     return JSON.parse(renderSourcesIndex({

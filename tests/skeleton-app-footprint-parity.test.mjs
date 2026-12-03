@@ -313,8 +313,8 @@ describe('#4580 boot skeleton <-> app footprint parity', () => {
     // reproduced 3/3 for the mobile-map-collapsed cohort).
     assert.match(
       panelLayout,
-      /const mapStartsCollapsed = this\.ctx\.isMobile && PanelLayoutManager\.isMobileMapCollapsedPreferred\(\);/,
-      'renderLayout must read the collapse pref (via the guarded helper) before building the shell template',
+      /const mapStartsCollapsed = !this\.ctx\.isSituationRoom && this\.ctx\.isMobile && PanelLayoutManager\.isMobileMapCollapsedPreferred\(\);/,
+      'ordinary mobile renderLayout must read the guarded collapse preference; TV keeps its map visible',
     );
     // #5205 review P1: this read runs BEFORE the shell installs — a bare
     // localStorage access throws under blocked storage (SecurityError) and

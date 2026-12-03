@@ -151,10 +151,11 @@ describe('publisher roster renders identically on every surface (#6419 step 3)',
     expect(roster?.rows).toHaveLength(5);
   });
 
-  it('the source-count badge and the roster summary show the same publisher count', () => {
+  it('keeps publisher counts consistent and separate from story confidence', () => {
     const count = (el: Element | null | undefined) => Number(el?.textContent?.match(/\d+/)?.[0]);
     const story = insightsStory(LABELS, { corroborationCount: 7 });
-    expect(count(story.querySelector('.insight-badge.confirmed'))).toBe(7);
+    expect(story.querySelector('.insight-badge.confirmed')).toBeNull();
+    expect(story.querySelector('.story-confidence')?.textContent).toMatch(/^(Confirmed|Credible|Unconfirmed)$/);
     expect(count(story.querySelector('.publisher-roster summary'))).toBe(7);
 
     const cluster = newsPanelRow(LABELS, { corroborationCount: 7 });
@@ -162,7 +163,8 @@ describe('publisher roster renders identically on every surface (#6419 step 3)',
     expect(count(cluster.querySelector('.publisher-roster summary'))).toBe(7);
 
     const breaking = insightsBreaking(LABELS, { corroborationCount: 7 });
-    expect(count(breaking.querySelector('.insight-badge.confirmed'))).toBe(7);
+    expect(breaking.querySelector('.insight-badge.confirmed')).toBeNull();
+    expect(breaking.querySelector('.story-confidence')?.textContent).toMatch(/^(Confirmed|Credible|Unconfirmed)$/);
     expect(count(breaking.querySelector('.publisher-roster summary'))).toBe(7);
   });
 

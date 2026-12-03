@@ -1,4 +1,6 @@
 roadmap-pro.md
+# This fork's TV setup guide is maintained in GitHub.
+TV.md
 # Payments ops runbook (#6698). Tracked in git so the alert threshold and
 # owner ship with the code that reads them, but kept off the public site: it
 # names our provider rate-limit tier, counts failed purchases, and records an

@@ -209,13 +209,17 @@ export function normalizeAcledProtestEvents(rawEvents) {
     });
 }
 
-async function fetchAcledProtests({
+export async function fetchAcledProtests({
   lookbackDays = ACLED_DISPLAY_LOOKBACK_DAYS,
   limit = ACLED_DISPLAY_LIMIT,
   paginated = false,
   maxPages = 1,
   label = 'ACLED',
 } = {}) {
+  if (process.env.WM_TV_SELFHOSTED === '1') {
+    console.log(`  ${label}: skipped (TV uses GDELT only)`);
+    return { events: [], pagination: undefined };
+  }
   const token = await getAcledTokenOnce();
   if (!token) {
     console.log(`  ${label}: no credentials configured, skipping`);
@@ -519,7 +523,7 @@ export function declareRecords(data) {
 // Without ACLED credentials the ACLED fetch is skipped and every row is GDELT,
 // so the seed metadata must not claim ACLED (#9266).
 export function unrestSourceVersion(env = process.env) {
-  return hasAcledCredentials(env) ? 'acled+gdelt' : 'gdelt';
+  return env.WM_TV_SELFHOSTED !== '1' && hasAcledCredentials(env) ? 'acled+gdelt' : 'gdelt';
 }
 
 // Gate the runSeed entry-point so this module is importable from tests

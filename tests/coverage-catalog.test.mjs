@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 
-import { buildCorpus } from '../scripts/build-crawlable-corpus.mjs';
+import { buildCorpus } from './helpers/historical-corpus.mjs';
 import {
   assertCatalogComplete,
   assertWrittenDescriptionsTargetPanels,

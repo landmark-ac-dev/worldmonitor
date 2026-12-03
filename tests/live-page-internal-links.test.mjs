@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildCorpus } from '../scripts/build-crawlable-corpus.mjs';
+import { buildCorpus } from './helpers/historical-corpus.mjs';
 import { LIVE_TOPIC_PAGES } from '../scripts/live-pages/index.mjs';
 import { LIVE_PAGE_RELATED } from '../scripts/live-pages/related-links.mjs';
 
@@ -26,7 +26,7 @@ before(async () => {
   await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app' });
   for (const file of readdirSync(outDir, { recursive: true }).map(String)) {
     if (!file.endsWith('index.html')) continue;
-    const path = `/${file.slice(0, -'index.html'.length)}`;
+    const path = `/${file.slice(0, -'index.html'.length).replaceAll('\\', '/')}`;
     pages.set(path, readFileSync(join(outDir, file), 'utf8'));
   }
 });

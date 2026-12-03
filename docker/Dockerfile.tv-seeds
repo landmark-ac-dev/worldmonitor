@@ -15,6 +15,7 @@ COPY shared/ ./shared/
 # Aviation bootstrap reads this registry to preserve the RPC's monitored hubs.
 COPY src/config/airports.ts ./src/config/airports.ts
 COPY docker/tv-seed-runner.mjs ./docker/tv-seed-runner.mjs
+COPY docker/tv-warm-risk-scores.mjs ./docker/tv-warm-risk-scores.mjs
 
 # No ports or credential files: Compose provides only its local Redis bearer.
 USER node
